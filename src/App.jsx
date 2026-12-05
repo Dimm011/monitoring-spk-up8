@@ -76,6 +76,26 @@ const DEFAULT_PRK_BUDGETS = KODE_ANGGARAN_LIST.reduce((acc, item) => {
   return acc;
 }, {});
 
+function getSafeFileUrl(item) {
+  if (!item) return '';
+  if (typeof item.file === 'string') return item.file.trim();
+  if (item.file && typeof item.file === 'object' && typeof item.file.url === 'string') {
+    return item.file.url.trim();
+  }
+  if (typeof item.file_url === 'string') return item.file_url.trim();
+  return '';
+}
+
+function getSafeFileName(item) {
+  if (!item) return 'SPK.pdf';
+  if (typeof item.file_name === 'string' && item.file_name.trim()) return item.file_name.trim();
+  if (item.file && typeof item.file === 'object' && typeof item.file.name === 'string') {
+    return item.file.name.trim();
+  }
+  const spkNo = typeof item.nomorSpk === 'string' && item.nomorSpk.trim() ? item.nomorSpk.trim() : 'SPK';
+  return `${spkNo}.pdf`;
+}
+
 function dbToSpk(row) {
   return {
     id: row.id,
@@ -94,7 +114,8 @@ function dbToSpk(row) {
     progresLakdan: row.progres_lakdan || 'SELESAI SPK',
     keterangan: row.keterangan || '',
     catatan: row.catatan || '',
-    file: row.file || '',
+    file: getSafeFileUrl(row),
+    file_name: typeof row.file_name === 'string' ? row.file_name : '',
   };
 }
 
@@ -157,10 +178,10 @@ function getRowClass(code) {
   return '';
 }
 
-function SpkActionButtons({ item, pdfMeta, refDate, canUpload, canDownload, onUploadPdf, onPreviewSpk, onDownloadPdf }) {
+function SpkActionButtons({ item, refDate, canUpload, canDownload, onUploadPdf, onPreviewSpk, onDownloadPdf }) {
   const [openMenu, setOpenMenu] = useState(false);
   const inputRef = useRef(null);
-  const hasPdf = Boolean(item.file || pdfMeta);
+  const hasPdf = Boolean(getSafeFileUrl(item));
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -562,41 +583,65 @@ export default function App() {
       if (uploadErr) throw uploadErr;
 
       const { data: urlData } = supabase.storage.from('spk-files').getPublicUrl(safeName);
-      const publicUrl = urlData?.publicUrl || '';
+      const publicUrl = typeof urlData?.publicUrl === 'string' ? urlData.publicUrl : '';
       if (!publicUrl) throw new Error('Gagal mendapatkan publicUrl dari Supabase Storage.');
 
       const { error: updateErr } = await supabase
         .from('spk')
-        .update({ file: publicUrl, updated_at: new Date().toISOString() })
+        .update({ file: publicUrl, file_name: file.name, updated_at: new Date().toISOString() })
         .eq('id', spkId);
-      if (updateErr) throw updateErr;
 
-      setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl } : x)));
+      if (updateErr) {
+        // Fallback jika kolom file_name belum ada di tabel spk
+        const { error: fallbackErr } = await supabase
+          .from('spk')
+          .update({ file: publicUrl, updated_at: new Date().toISOString() })
+          .eq('id', spkId);
+        if (fallbackErr) throw fallbackErr;
+      }
+
+      setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl, file_name: file.name } : x)));
       showToast(`Soft file PDF untuk ${nomorSpk} berhasil diunggah ke Supabase.`);
     } catch (err) {
-      showToast(`Gagal mengunggah PDF: ${err.message}`);
+      showToast(`Gagal mengunggah PDF: ${err?.message || 'Terjadi kesalahan'}`);
     }
   };
 
   const handleViewPdf = (item) => {
-    if (!item.file) {
-      showToast('Soft file PDF belum tersedia.');
-      return;
+    try {
+      const fileUrl = getSafeFileUrl(item);
+      if (!fileUrl) {
+        showToast('Soft file PDF belum tersedia.');
+        return;
+      }
+      setPdfPreview({
+        title: typeof item.nomorSpk === 'string' ? item.nomorSpk : 'SPK',
+        fileName: getSafeFileName(item),
+        url: fileUrl,
+        item,
+      });
+    } catch (err) {
+      showToast(`Gagal membuka pratinjau PDF: ${err?.message || 'Terjadi kesalahan'}`);
     }
-    setPdfPreview({ title: item.nomorSpk, fileName: `${item.nomorSpk}.pdf`, url: item.file, item });
   };
 
   const handleDownloadPdf = (item) => {
-    if (!item.file) {
-      showToast('Soft file PDF belum diunggah untuk SPK ini.');
-      return;
+    try {
+      const fileUrl = getSafeFileUrl(item);
+      if (!fileUrl) {
+        showToast('Soft file PDF belum diunggah untuk SPK ini.');
+        return;
+      }
+      const spkNo = typeof item.nomorSpk === 'string' && item.nomorSpk ? item.nomorSpk : 'SPK';
+      const a = document.createElement('a');
+      a.href = fileUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.download = `${spkNo.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
+      a.click();
+    } catch (err) {
+      showToast(`Gagal mengunduh PDF: ${err?.message || 'Terjadi kesalahan'}`);
     }
-    const a = document.createElement('a');
-    a.href = item.file;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.download = `${(item.nomorSpk || 'SPK').replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
-    a.click();
   };
 
   const handleDeletePdf = async (spkId, nomorSpk) => {
@@ -714,7 +759,7 @@ export default function App() {
     });
   }, [stats]);
 
-  const uploadedPdfCount = useMemo(() => spkList.filter((x) => Boolean(x.file)).length, [spkList]);
+  const uploadedPdfCount = useMemo(() => spkList.filter((x) => Boolean(getSafeFileUrl(x))).length, [spkList]);
 
   if (loadingAuth) {
     return (
@@ -1461,7 +1506,7 @@ export default function App() {
                   </thead>
                   <tbody>
                     {filteredUp8.map((item) => {
-                      const hasRemotePdf = Boolean(item.file);
+                      const hasRemotePdf = Boolean(getSafeFileUrl(item));
                       return (
                         <tr key={item.id}>
                           <td>{item.no}</td>
@@ -1470,7 +1515,12 @@ export default function App() {
                           <td>{item.vendor || '-'}</td>
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {hasRemotePdf ? (
-                              <span className="badge badge-active">PDF Tersedia</span>
+                              <div>
+                                <span className="badge badge-active">PDF Tersedia</span>
+                                <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
+                                  {getSafeFileName(item)}
+                                </div>
+                              </div>
                             ) : (
                               <span className="badge badge-expired">Belum Upload</span>
                             )}
@@ -2165,9 +2215,9 @@ function SpkDetailModal({ item, onClose, onOpenPdf, onDownloadPdf }) {
         <div style={{ marginTop: 14, padding: 12, borderRadius: 10, border: '1px solid #cbd5e1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>Dokumen Soft File SPK (PDF)</div>
-            {item.file ? (
+            {getSafeFileUrl(item) ? (
               <div style={{ fontSize: 12, color: '#059669', marginTop: 2 }}>
-                ✓ Tersedia di Supabase Storage
+                ✓ {getSafeFileName(item)} (Tersedia di Supabase Storage)
               </div>
             ) : (
               <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
@@ -2175,7 +2225,7 @@ function SpkDetailModal({ item, onClose, onOpenPdf, onDownloadPdf }) {
               </div>
             )}
           </div>
-          {item.file && (
+          {getSafeFileUrl(item) && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm btn-primary" onClick={onOpenPdf}>
                 <Eye size={13} /> Buka Pratinjau PDF
