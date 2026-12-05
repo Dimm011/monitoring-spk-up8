@@ -588,11 +588,11 @@ export default function App() {
 
       const { error: updateErr } = await supabase
         .from('spk')
-        .update({ file: publicUrl, file_name: file.name, updated_at: new Date().toISOString() })
+        .update({ file: publicUrl, file_url: publicUrl, file_name: file.name, updated_at: new Date().toISOString() })
         .eq('id', spkId);
 
       if (updateErr) {
-        // Fallback jika kolom file_name belum ada di tabel spk
+        // Fallback jika kolom file_url / file_name belum ada di tabel spk
         const { error: fallbackErr } = await supabase
           .from('spk')
           .update({ file: publicUrl, updated_at: new Date().toISOString() })
@@ -600,7 +600,9 @@ export default function App() {
         if (fallbackErr) throw fallbackErr;
       }
 
-      setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl, file_name: file.name } : x)));
+      setSpkList((prev) =>
+        prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl, file_url: publicUrl, file_name: file.name } : x))
+      );
       showToast(`Soft file PDF untuk ${nomorSpk} berhasil diunggah ke Supabase.`);
     } catch (err) {
       showToast(`Gagal mengunggah PDF: ${err?.message || 'Terjadi kesalahan'}`);
