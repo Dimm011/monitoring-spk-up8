@@ -1301,9 +1301,9 @@ export default function App() {
                       <tr>
                         <th>Kode</th>
                         <th>Nama Anggaran</th>
+                        <th>Pagu Awal (Rp)</th>
                         <th>Jumlah SPK</th>
                         <th>Nilai SPK / Terserap (Rp)</th>
-                        <th>Pagu Awal (Rp)</th>
                         <th>Sisa Pagu (Rp)</th>
                         <th style={{ minWidth: 160 }}>Persentase Penyerapan</th>
                       </tr>
@@ -1315,11 +1315,11 @@ export default function App() {
                           <tr key={row.kode}>
                             <td><strong>{row.kode}</strong></td>
                             <td>{row.nama}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(row.pagu)}</td>
                             <td>{row.jumlahSpk}</td>
                             <td style={{ whiteSpace: 'nowrap', fontWeight: 600, color: '#0284c7' }}>
                               {formatRupiah(row.terserap)}
                             </td>
-                            <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(row.pagu)}</td>
                             <td style={{ whiteSpace: 'nowrap', fontWeight: 700, color: isOver ? '#dc2626' : '#059669' }}>
                               {isOver ? `(${formatRupiah(Math.abs(row.sisa))})` : formatRupiah(row.sisa)}
                             </td>
@@ -1346,9 +1346,9 @@ export default function App() {
                     <tfoot>
                       <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                         <td colSpan={2}>TOTAL</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(stats.totalPrkPagu)}</td>
                         <td>{stats.counts.total}</td>
                         <td style={{ whiteSpace: 'nowrap', color: '#0284c7' }}>{formatRupiah(stats.totalPrkTerserap)}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(stats.totalPrkPagu)}</td>
                         <td style={{ whiteSpace: 'nowrap', color: stats.totalPrkSisa < 0 ? '#dc2626' : '#059669' }}>
                           {formatRupiah(stats.totalPrkSisa)}
                         </td>
@@ -1357,6 +1357,10 @@ export default function App() {
                     </tfoot>
                   </table>
                 </div>
+                <p style={{ margin: '10px 0 0', fontSize: 11.5, color: '#64748b', lineHeight: 1.5 }}>
+                  Nilai SPK, pagu, dan sisa pagu diambil dari data penyerapan Anda. Urutan kolom mengikuti alur anggaran:{' '}
+                  <strong>Pagu Awal → Jumlah SPK → Nilai SPK (terserap) → Sisa Pagu → % Penyerapan</strong>. Sisa pagu dan persentase terhitung otomatis.
+                </p>
               </div>
 
               {/* Tabel Prioritas SPK Aktif & Mendekati Berakhir */}
