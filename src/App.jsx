@@ -201,7 +201,7 @@ function SpkActionButtons({ item, refDate, canUpload, canDownload, onUploadPdf, 
           <button
             className="btn btn-sm btn-outline"
             onClick={() => inputRef.current?.click()}
-            title={hasPdf ? `Ganti PDF (${pdfMeta.fileName})` : 'Upload Soft File SPK (PDF)'}
+            title={hasPdf ? `Ganti PDF (${getSafeFileName(item)})` : 'Upload Soft File SPK (PDF)'}
           >
             <FileUp size={13} color={hasPdf ? '#059669' : '#0284c7'} />
             {hasPdf ? 'Ganti PDF' : 'Upload PDF'}
@@ -1442,7 +1442,6 @@ export default function App() {
                         <td style={{ minWidth: 220 }}>
                           <SpkActionButtons
                             item={item}
-                            pdfMeta={null}
                             refDate={refDate}
                             canUpload={permissions.canUpload}
                             canDownload={permissions.canDownload}
@@ -1531,7 +1530,6 @@ export default function App() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <SpkActionButtons
                                 item={item}
-                                pdfMeta={null}
                                 refDate={refDate}
                                 canUpload={permissions.canUpload}
                                 canDownload={permissions.canDownload}
@@ -1901,7 +1899,6 @@ export default function App() {
       {previewSpk && (
         <SpkDetailModal
           item={previewSpk}
-          pdfMeta={null}
           onClose={() => setPreviewSpk(null)}
           onOpenPdf={() => handleViewPdf(previewSpk)}
           onDownloadPdf={() => handleDownloadPdf(previewSpk)}
