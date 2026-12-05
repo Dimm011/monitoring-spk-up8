@@ -833,11 +833,19 @@ export default function App() {
               <Calendar size={14} color="#0284c7" />
               <span>Acuan:</span>
               <input type="date" value={refDate} onChange={(e) => setRefDate(e.target.value)} />
-              <button className="btn btn-sm btn-outline" onClick={() => setRefDate('2026-12-16')}>
-                Sim H-7 Des
+              <button
+                className={`btn btn-sm ${refDate === '2026-12-16' ? 'btn-rose' : 'btn-outline'}`}
+                onClick={() => setRefDate(refDate === '2026-12-16' ? getTodayStr() : '2026-12-16')}
+                title="Toggle simulasi H-7 Desember 2026"
+              >
+                {refDate === '2026-12-16' ? 'Sim H-7 Des: ON' : 'Sim H-7 Des'}
               </button>
-              <button className="btn btn-sm btn-outline" onClick={() => setRefDate('2027-01-25')}>
-                Sim H-7 Jan
+              <button
+                className={`btn btn-sm ${refDate === '2027-01-25' ? 'btn-rose' : 'btn-outline'}`}
+                onClick={() => setRefDate(refDate === '2027-01-25' ? getTodayStr() : '2027-01-25')}
+                title="Toggle simulasi H-7 Januari 2027"
+              >
+                {refDate === '2027-01-25' ? 'Sim H-7 Jan: ON' : 'Sim H-7 Jan'}
               </button>
             </div>
 
@@ -886,13 +894,18 @@ export default function App() {
                   </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button className="btn btn-sm btn-rose" onClick={() => setActiveTab('alerts')}>
                   <ShieldAlert size={14} /> Lihat Semua Warning H-7
                 </button>
                 <button className="btn btn-sm btn-outline" onClick={() => exportToPDF(criticalH7List, refDate, 'Peringatan Kritis H-7 Mau Off')}>
                   <Download size={14} /> PDF Warning
                 </button>
+                {refDate !== getTodayStr() && (
+                  <button className="btn btn-sm btn-outline" onClick={() => setRefDate(getTodayStr())}>
+                    <X size={14} /> Keluar Simulasi
+                  </button>
+                )}
               </div>
             </div>
           ) : warningH30List.length > 0 ? (
