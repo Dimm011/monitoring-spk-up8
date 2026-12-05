@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS public.spk (
   progres_lakdan TEXT DEFAULT 'SELESAI SPK',
   keterangan TEXT DEFAULT 'SUDAH INPUT HOME',
   catatan TEXT DEFAULT '',
+  file TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

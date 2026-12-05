@@ -105,6 +105,7 @@ function dbToSpk(row) {
     progresLakdan: row.progres_lakdan || 'SELESAI SPK',
     keterangan: row.keterangan || '',
     catatan: row.catatan || '',
+    file: row.file || '',
   };
 }
 
@@ -126,6 +127,7 @@ function spkToDb(item) {
     progres_lakdan: item.progresLakdan || 'SELESAI SPK',
     keterangan: item.keterangan || '',
     catatan: item.catatan || '',
+    file: item.file || '',
     updated_at: new Date().toISOString(),
   };
 }
@@ -169,7 +171,7 @@ function getRowClass(code) {
 function SpkActionButtons({ item, pdfMeta, refDate, canUpload, canDownload, onUploadPdf, onPreviewSpk, onDownloadPdf }) {
   const [openMenu, setOpenMenu] = useState(false);
   const inputRef = useRef(null);
-  const hasPdf = Boolean(pdfMeta);
+  const hasPdf = Boolean(item.file || pdfMeta);
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -318,8 +320,15 @@ export default function App() {
           supabase.from('anggaran').select('*'),
         ]);
         if (!active) return;
-        if (!spkErr && Array.isArray(spkRows) && spkRows.length > 0) {
-          setSpkList(spkRows.map(dbToSpk));
+        if (!spkErr && Array.isArray(spkRows)) {
+          if (spkRows.length === 0) {
+            // Seed seluruh 80 data SPK awal ke Supabase jika tabel masih kosong
+            const seedRows = SPK_UP8_INITIAL.map(spkToDb);
+            await supabase.from('spk').upsert(seedRows, { onConflict: 'id' });
+            if (active) setSpkList(SPK_UP8_INITIAL);
+          } else {
+            setSpkList(spkRows.map(dbToSpk));
+          }
         }
         if (!angErr && Array.isArray(angRows) && angRows.length > 0) {
           const nextPrk = { ...DEFAULT_PRK_BUDGETS };
@@ -586,6 +595,22 @@ export default function App() {
     try {
       const meta = await saveSpkPdf(spkId, file);
       setPdfMetaMap((prev) => ({ ...prev, [spkId]: meta }));
+
+      if (isSupabaseConfigured && supabase) {
+        const safeName = `${spkId}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const { error: uploadErr } = await supabase.storage
+          .from('spk-files')
+          .upload(safeName, file, { upsert: true, contentType: file.type || 'application/pdf' });
+        if (uploadErr) throw uploadErr;
+
+        const { data: urlData } = supabase.storage.from('spk-files').getPublicUrl(safeName);
+        const publicUrl = urlData?.publicUrl || '';
+        if (publicUrl) {
+          await supabase.from('spk').update({ file: publicUrl, updated_at: new Date().toISOString() }).eq('id', spkId);
+          setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl } : x)));
+        }
+      }
+
       showToast(`Soft file PDF untuk ${nomorSpk} berhasil diunggah (${formatFileSize(meta.fileSize)}).`);
     } catch (err) {
       showToast(`Gagal mengunggah PDF: ${err.message}`);
@@ -593,16 +618,29 @@ export default function App() {
   };
 
   const handleViewPdf = async (item) => {
+    if (item.file) {
+      setPdfPreview({ title: item.nomorSpk, fileName: `${item.nomorSpk}.pdf`, url: item.file, isRemote: true, item });
+      return;
+    }
     const rec = await getSpkPdf(item.id);
     if (!rec) {
       showToast('Soft file PDF belum tersedia.');
       return;
     }
     const url = URL.createObjectURL(rec.blob);
-    setPdfPreview({ title: item.nomorSpk, fileName: rec.fileName, url, item });
+    setPdfPreview({ title: item.nomorSpk, fileName: rec.fileName, url, isRemote: false, item });
   };
 
   const handleDownloadPdf = async (item) => {
+    if (item.file) {
+      const a = document.createElement('a');
+      a.href = item.file;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.download = `${(item.nomorSpk || 'SPK').replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
+      a.click();
+      return;
+    }
     const rec = await getSpkPdf(item.id);
     if (!rec) {
       showToast('Soft file PDF belum diunggah untuk SPK ini.');
@@ -671,6 +709,9 @@ export default function App() {
         return;
       }
       saveSpkList(imported);
+      if (isSupabaseConfigured && supabase) {
+        await supabase.from('spk').upsert(imported.map(spkToDb), { onConflict: 'id' });
+      }
       showToast(`Berhasil mengimpor ${imported.length} data SPK dari ${file.name}.`);
     } catch (err) {
       showToast(`Gagal membaca file: ${err.message}`);
@@ -679,10 +720,13 @@ export default function App() {
     }
   };
 
-  const handleResetData = () => {
+  const handleResetData = async () => {
     if (!window.confirm('Kembalikan data ke 80 SPK awal dari laporan?')) return;
     localStorage.removeItem(STORAGE_KEY);
     setSpkList(SPK_UP8_INITIAL);
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('spk').upsert(SPK_UP8_INITIAL.map(spkToDb), { onConflict: 'id' });
+    }
     showToast('Data dikembalikan ke dataset awal (80 SPK).');
   };
 
@@ -2163,7 +2207,11 @@ function SpkDetailModal({ item, pdfMeta, onClose, onOpenPdf, onDownloadPdf }) {
         <div style={{ marginTop: 14, padding: 12, borderRadius: 10, border: '1px solid #cbd5e1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>Dokumen Soft File SPK (PDF)</div>
-            {pdfMeta ? (
+            {item.file ? (
+              <div style={{ fontSize: 12, color: '#059669', marginTop: 2 }}>
+                ✓ Tersedia di Supabase Storage
+              </div>
+            ) : pdfMeta ? (
               <div style={{ fontSize: 12, color: '#059669', marginTop: 2 }}>
                 ✓ {pdfMeta.fileName} ({formatFileSize(pdfMeta.fileSize)})
               </div>
@@ -2173,7 +2221,7 @@ function SpkDetailModal({ item, pdfMeta, onClose, onOpenPdf, onDownloadPdf }) {
               </div>
             )}
           </div>
-          {pdfMeta && (
+          {(item.file || pdfMeta) && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm btn-primary" onClick={onOpenPdf}>
                 <Eye size={13} /> Buka Pratinjau PDF
