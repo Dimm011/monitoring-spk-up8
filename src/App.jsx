@@ -48,17 +48,6 @@ import {
   exportToPDF,
   importFromExcel,
 } from './utils/exportHelper';
-import {
-  deleteSpkPdf,
-  formatFileSize,
-  getAllPdfMeta,
-  getSpkPdf,
-  saveSpkPdf,
-} from './utils/pdfStorage';
-
-const STORAGE_KEY = 'pln_up8_spk_data_v1';
-const BUDGET_KEY = 'pln_up8_budget_ao_ai_v1';
-const PRK_BUDGET_KEY = 'pln_up8_prk_budget_v1';
 
 const DEFAULT_BUDGET = {
   paguAO: 25_000_000_000, // Rp 25 M
@@ -255,41 +244,12 @@ export default function App() {
   const { user, currentRole, permissions, loadingAuth, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [refDate, setRefDate] = useState(getTodayStr);
-  const [spkList, setSpkList] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // abaikan error localStorage
-    }
-    return SPK_UP8_INITIAL;
-  });
+  const [spkList, setSpkList] = useState([]);
 
-  const [budgetConfig, setBudgetConfig] = useState(() => {
-    try {
-      const saved = localStorage.getItem(BUDGET_KEY);
-      if (saved) return { ...DEFAULT_BUDGET, ...JSON.parse(saved) };
-    } catch {
-      // abaikan
-    }
-    return DEFAULT_BUDGET;
-  });
+  const [budgetConfig, setBudgetConfig] = useState(DEFAULT_BUDGET);
+  const [prkBudgets, setPrkBudgets] = useState(DEFAULT_PRK_BUDGETS);
 
-  const [prkBudgets, setPrkBudgets] = useState(() => {
-    try {
-      const saved = localStorage.getItem(PRK_BUDGET_KEY);
-      if (saved) return { ...DEFAULT_PRK_BUDGETS, ...JSON.parse(saved) };
-    } catch {
-      // abaikan
-    }
-    return DEFAULT_PRK_BUDGETS;
-  });
-
-  const [pdfMetaMap, setPdfMetaMap] = useState({});
-  const [pdfPreview, setPdfPreview] = useState(null); // { title, fileName, url, spk }
+  const [pdfPreview, setPdfPreview] = useState(null); // { title, fileName, url, item }
   const [previewSpk, setPreviewSpk] = useState(null);
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [prkModalOpen, setPrkModalOpen] = useState(false);
@@ -300,16 +260,15 @@ export default function App() {
   const [jenisFilter, setJenisFilter] = useState('ALL');
   const [modalItem, setModalItem] = useState(null);
   const [toast, setToast] = useState('');
-  const [dbStatus, setDbStatus] = useState(isSupabaseConfigured ? 'connecting' : 'local');
+  const [dbStatus, setDbStatus] = useState(isSupabaseConfigured ? 'connecting' : 'error');
   const fileInputRef = useRef(null);
 
+  // Fetch & Subscribe Real-time Supabase (100% tanpa localStorage)
   useEffect(() => {
-    getAllPdfMeta().then(setPdfMetaMap).catch(() => {});
-  }, []);
-
-  // Fetch & Subscribe Real-time Supabase jika .env.local sudah dikonfigurasi
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return undefined;
+    if (!isSupabaseConfigured || !supabase) {
+      setDbStatus('error');
+      return undefined;
+    }
 
     let active = true;
 
@@ -320,33 +279,47 @@ export default function App() {
           supabase.from('anggaran').select('*'),
         ]);
         if (!active) return;
-        if (!spkErr && Array.isArray(spkRows)) {
+
+        if (spkErr) {
+          showToast(`Gagal memuat data SPK dari Supabase: ${spkErr.message}`);
+          setDbStatus('error');
+        } else if (Array.isArray(spkRows)) {
           if (spkRows.length === 0) {
-            // Seed seluruh 80 data SPK awal ke Supabase jika tabel masih kosong
             const seedRows = SPK_UP8_INITIAL.map(spkToDb);
-            await supabase.from('spk').upsert(seedRows, { onConflict: 'id' });
-            if (active) setSpkList(SPK_UP8_INITIAL);
+            const { error: seedErr } = await supabase.from('spk').upsert(seedRows, { onConflict: 'id' });
+            if (seedErr) {
+              showToast(`Gagal seed data awal SPK: ${seedErr.message}`);
+            } else if (active) {
+              setSpkList(SPK_UP8_INITIAL);
+            }
           } else {
             setSpkList(spkRows.map(dbToSpk));
           }
         }
-        if (!angErr && Array.isArray(angRows) && angRows.length > 0) {
+
+        if (angErr) {
+          showToast(`Gagal memuat data anggaran dari Supabase: ${angErr.message}`);
+        } else if (Array.isArray(angRows) && angRows.length > 0) {
           const nextPrk = { ...DEFAULT_PRK_BUDGETS };
           angRows.forEach((r) => {
             nextPrk[r.kode] = Number(r.pagu_awal) || 0;
           });
           setPrkBudgets(nextPrk);
         }
-        setDbStatus('connected');
-      } catch {
-        if (active) setDbStatus('error');
+
+        if (!spkErr) setDbStatus('connected');
+      } catch (err) {
+        if (active) {
+          setDbStatus('error');
+          showToast(`Koneksi Supabase bermasalah: ${err.message}`);
+        }
       }
     }
 
     loadInitialFromSupabase();
 
     const channel = supabase
-      .channel('realtime-monitoring-up8')
+      .channel('realtime-monitoring')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'spk' }, (payload) => {
         if (payload.eventType === 'INSERT') {
           const item = dbToSpk(payload.new);
@@ -375,36 +348,17 @@ export default function App() {
 
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3500);
-  };
-
-  const saveSpkList = (nextList) => {
-    setSpkList(nextList);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
-    } catch {
-      // abaikan
-    }
+    setTimeout(() => setToast(''), 4000);
   };
 
   const saveBudgetConfig = (nextBudget) => {
     setBudgetConfig(nextBudget);
-    try {
-      localStorage.setItem(BUDGET_KEY, JSON.stringify(nextBudget));
-    } catch {
-      // abaikan
-    }
     setBudgetModalOpen(false);
-    showToast('Pagu Anggaran AO & AI berhasil diperbarui.');
+    showToast('Pagu Anggaran AO & AI diperbarui.');
   };
 
   const savePrkBudgets = async (nextPrk) => {
     setPrkBudgets(nextPrk);
-    try {
-      localStorage.setItem(PRK_BUDGET_KEY, JSON.stringify(nextPrk));
-    } catch {
-      // abaikan
-    }
     if (isSupabaseConfigured && supabase) {
       const rows = KODE_ANGGARAN_LIST.map((k) => ({
         kode: k.kode,
@@ -413,10 +367,14 @@ export default function App() {
         pagu_awal: Number(nextPrk[k.kode]) || 0,
         updated_at: new Date().toISOString(),
       }));
-      await supabase.from('anggaran').upsert(rows, { onConflict: 'kode' });
+      const { error } = await supabase.from('anggaran').upsert(rows, { onConflict: 'kode' });
+      if (error) {
+        showToast(`Gagal menyimpan pagu ke Supabase: ${error.message}`);
+        return;
+      }
     }
     setPrkModalOpen(false);
-    showToast('Pagu per Kode Anggaran berhasil diperbarui.');
+    showToast('Pagu per Kode Anggaran berhasil disimpan ke Supabase.');
   };
 
   // Enrich setiap SPK UP8 dengan status warna, rincian DPP/PPN, & isu data
@@ -592,76 +550,68 @@ export default function App() {
   }, [enrichedUp8]);
 
   const handleUploadSpkPdf = async (spkId, nomorSpk, file) => {
+    if (!isSupabaseConfigured || !supabase) {
+      showToast('Supabase belum dikonfigurasi di .env.local.');
+      return;
+    }
     try {
-      const meta = await saveSpkPdf(spkId, file);
-      setPdfMetaMap((prev) => ({ ...prev, [spkId]: meta }));
+      const safeName = `${spkId}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('spk-files')
+        .upload(safeName, file, { upsert: true, contentType: file.type || 'application/pdf' });
+      if (uploadErr) throw uploadErr;
 
-      if (isSupabaseConfigured && supabase) {
-        const safeName = `${spkId}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-        const { error: uploadErr } = await supabase.storage
-          .from('spk-files')
-          .upload(safeName, file, { upsert: true, contentType: file.type || 'application/pdf' });
-        if (uploadErr) throw uploadErr;
+      const { data: urlData } = supabase.storage.from('spk-files').getPublicUrl(safeName);
+      const publicUrl = urlData?.publicUrl || '';
+      if (!publicUrl) throw new Error('Gagal mendapatkan publicUrl dari Supabase Storage.');
 
-        const { data: urlData } = supabase.storage.from('spk-files').getPublicUrl(safeName);
-        const publicUrl = urlData?.publicUrl || '';
-        if (publicUrl) {
-          await supabase.from('spk').update({ file: publicUrl, updated_at: new Date().toISOString() }).eq('id', spkId);
-          setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl } : x)));
-        }
-      }
+      const { error: updateErr } = await supabase
+        .from('spk')
+        .update({ file: publicUrl, updated_at: new Date().toISOString() })
+        .eq('id', spkId);
+      if (updateErr) throw updateErr;
 
-      showToast(`Soft file PDF untuk ${nomorSpk} berhasil diunggah (${formatFileSize(meta.fileSize)}).`);
+      setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: publicUrl } : x)));
+      showToast(`Soft file PDF untuk ${nomorSpk} berhasil diunggah ke Supabase.`);
     } catch (err) {
       showToast(`Gagal mengunggah PDF: ${err.message}`);
     }
   };
 
-  const handleViewPdf = async (item) => {
-    if (item.file) {
-      setPdfPreview({ title: item.nomorSpk, fileName: `${item.nomorSpk}.pdf`, url: item.file, isRemote: true, item });
-      return;
-    }
-    const rec = await getSpkPdf(item.id);
-    if (!rec) {
+  const handleViewPdf = (item) => {
+    if (!item.file) {
       showToast('Soft file PDF belum tersedia.');
       return;
     }
-    const url = URL.createObjectURL(rec.blob);
-    setPdfPreview({ title: item.nomorSpk, fileName: rec.fileName, url, isRemote: false, item });
+    setPdfPreview({ title: item.nomorSpk, fileName: `${item.nomorSpk}.pdf`, url: item.file, item });
   };
 
-  const handleDownloadPdf = async (item) => {
-    if (item.file) {
-      const a = document.createElement('a');
-      a.href = item.file;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.download = `${(item.nomorSpk || 'SPK').replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
-      a.click();
-      return;
-    }
-    const rec = await getSpkPdf(item.id);
-    if (!rec) {
+  const handleDownloadPdf = (item) => {
+    if (!item.file) {
       showToast('Soft file PDF belum diunggah untuk SPK ini.');
       return;
     }
-    const url = URL.createObjectURL(rec.blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = rec.fileName || `${item.nomorSpk}.pdf`;
+    a.href = item.file;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.download = `${(item.nomorSpk || 'SPK').replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
     a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleDeletePdf = async (spkId, nomorSpk) => {
     if (!window.confirm(`Hapus soft file PDF untuk SPK ${nomorSpk}?`)) return;
-    await deleteSpkPdf(spkId);
-    setPdfMetaMap((prev) => {
-      const next = { ...prev };
-      delete next[spkId];
-      return next;
-    });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('spk')
+        .update({ file: '', updated_at: new Date().toISOString() })
+        .eq('id', spkId);
+      if (error) {
+        showToast(`Gagal menghapus link PDF: ${error.message}`);
+        return;
+      }
+    }
+    setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: '' } : x)));
     showToast(`Soft file PDF ${nomorSpk} dihapus.`);
   };
 
@@ -671,31 +621,37 @@ export default function App() {
     if (form.id) {
       const next = spkList.map((item) => (item.id === form.id ? { ...item, ...form } : item));
       savedItem = next.find((x) => x.id === form.id);
-      saveSpkList(next);
-      showToast(`SPK ${form.nomorSpk} berhasil diperbarui.`);
+      setSpkList(next);
     } else {
       const nextNo = spkList.reduce((m, x) => Math.max(m, Number(x.no) || 0), 0) + 1;
       targetId = `UP8-${Date.now()}`;
-      savedItem = { ...form, id: targetId, no: nextNo };
-      saveSpkList([savedItem, ...spkList]);
-      showToast(`SPK baru ${form.nomorSpk} ditambahkan.`);
+      savedItem = { ...form, id: targetId, no: nextNo, file: '' };
+      setSpkList((prev) => [savedItem, ...prev]);
     }
     if (isSupabaseConfigured && supabase && savedItem) {
-      await supabase.from('spk').upsert(spkToDb(savedItem), { onConflict: 'id' });
+      const { error } = await supabase.from('spk').upsert(spkToDb(savedItem), { onConflict: 'id' });
+      if (error) {
+        showToast(`Gagal menyimpan SPK ke Supabase: ${error.message}`);
+        return;
+      }
     }
     if (pendingPdfFile) {
       await handleUploadSpkPdf(targetId, form.nomorSpk, pendingPdfFile);
     }
+    showToast(form.id ? `SPK ${form.nomorSpk} diperbarui.` : `SPK baru ${form.nomorSpk} ditambahkan.`);
     setModalItem(null);
   };
 
   const handleDelete = async (id, nomor) => {
     if (!window.confirm(`Hapus data SPK ${nomor}?`)) return;
-    saveSpkList(spkList.filter((x) => x.id !== id));
-    deleteSpkPdf(id).catch(() => {});
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('spk').delete().eq('id', id);
+      const { error } = await supabase.from('spk').delete().eq('id', id);
+      if (error) {
+        showToast(`Gagal menghapus SPK di Supabase: ${error.message}`);
+        return;
+      }
     }
+    setSpkList((prev) => prev.filter((x) => x.id !== id));
     showToast(`SPK ${nomor} dihapus.`);
   };
 
@@ -708,11 +664,15 @@ export default function App() {
         showToast('Tidak ditemukan baris SPK valid di file tersebut.');
         return;
       }
-      saveSpkList(imported);
       if (isSupabaseConfigured && supabase) {
-        await supabase.from('spk').upsert(imported.map(spkToDb), { onConflict: 'id' });
+        const { error } = await supabase.from('spk').upsert(imported.map(spkToDb), { onConflict: 'id' });
+        if (error) {
+          showToast(`Gagal import ke Supabase: ${error.message}`);
+          return;
+        }
       }
-      showToast(`Berhasil mengimpor ${imported.length} data SPK dari ${file.name}.`);
+      setSpkList(imported);
+      showToast(`Berhasil mengimpor ${imported.length} data SPK ke Supabase.`);
     } catch (err) {
       showToast(`Gagal membaca file: ${err.message}`);
     } finally {
@@ -722,12 +682,15 @@ export default function App() {
 
   const handleResetData = async () => {
     if (!window.confirm('Kembalikan data ke 80 SPK awal dari laporan?')) return;
-    localStorage.removeItem(STORAGE_KEY);
-    setSpkList(SPK_UP8_INITIAL);
     if (isSupabaseConfigured && supabase) {
-      await supabase.from('spk').upsert(SPK_UP8_INITIAL.map(spkToDb), { onConflict: 'id' });
+      const { error } = await supabase.from('spk').upsert(SPK_UP8_INITIAL.map(spkToDb), { onConflict: 'id' });
+      if (error) {
+        showToast(`Gagal reset data di Supabase: ${error.message}`);
+        return;
+      }
     }
-    showToast('Data dikembalikan ke dataset awal (80 SPK).');
+    setSpkList(SPK_UP8_INITIAL);
+    showToast('Data dikembalikan ke dataset awal (80 SPK) di Supabase.');
   };
 
   // SVG Donut chart segments
@@ -751,7 +714,7 @@ export default function App() {
     });
   }, [stats]);
 
-  const uploadedPdfCount = Object.keys(pdfMetaMap).length;
+  const uploadedPdfCount = useMemo(() => spkList.filter((x) => Boolean(x.file)).length, [spkList]);
 
   if (loadingAuth) {
     return (
@@ -1432,7 +1395,7 @@ export default function App() {
                         <td style={{ minWidth: 220 }}>
                           <SpkActionButtons
                             item={item}
-                            pdfMeta={pdfMetaMap[item.id]}
+                            pdfMeta={null}
                             refDate={refDate}
                             canUpload={permissions.canUpload}
                             canDownload={permissions.canDownload}
@@ -1498,7 +1461,7 @@ export default function App() {
                   </thead>
                   <tbody>
                     {filteredUp8.map((item) => {
-                      const meta = pdfMetaMap[item.id];
+                      const hasRemotePdf = Boolean(item.file);
                       return (
                         <tr key={item.id}>
                           <td>{item.no}</td>
@@ -1506,13 +1469,8 @@ export default function App() {
                           <td style={{ minWidth: 250 }}>{item.uraian}</td>
                           <td>{item.vendor || '-'}</td>
                           <td style={{ whiteSpace: 'nowrap' }}>
-                            {meta ? (
-                              <div>
-                                <span className="badge badge-active">PDF Tersedia</span>
-                                <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>
-                                  {meta.fileName} ({formatFileSize(meta.fileSize)})
-                                </div>
-                              </div>
+                            {hasRemotePdf ? (
+                              <span className="badge badge-active">PDF Tersedia</span>
                             ) : (
                               <span className="badge badge-expired">Belum Upload</span>
                             )}
@@ -1521,7 +1479,7 @@ export default function App() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <SpkActionButtons
                                 item={item}
-                                pdfMeta={meta}
+                                pdfMeta={null}
                                 refDate={refDate}
                                 canUpload={permissions.canUpload}
                                 canDownload={permissions.canDownload}
@@ -1529,7 +1487,7 @@ export default function App() {
                                 onPreviewSpk={(spkItem) => setPreviewSpk(spkItem)}
                                 onDownloadPdf={handleDownloadPdf}
                               />
-                              {meta && permissions.canDelete && (
+                              {hasRemotePdf && permissions.canDelete && (
                                 <button
                                   className="btn btn-sm btn-outline"
                                   onClick={() => handleDeletePdf(item.id, item.nomorSpk)}
@@ -1891,7 +1849,7 @@ export default function App() {
       {previewSpk && (
         <SpkDetailModal
           item={previewSpk}
-          pdfMeta={pdfMetaMap[previewSpk.id]}
+          pdfMeta={null}
           onClose={() => setPreviewSpk(null)}
           onOpenPdf={() => handleViewPdf(previewSpk)}
           onDownloadPdf={() => handleDownloadPdf(previewSpk)}
@@ -2145,7 +2103,7 @@ function SpkModal({ item, onClose, onSave }) {
   );
 }
 
-function SpkDetailModal({ item, pdfMeta, onClose, onOpenPdf, onDownloadPdf }) {
+function SpkDetailModal({ item, onClose, onOpenPdf, onDownloadPdf }) {
   return (
     <div className="modal-backdrop">
       <div className="modal-card" style={{ maxWidth: 680 }}>
@@ -2211,17 +2169,13 @@ function SpkDetailModal({ item, pdfMeta, onClose, onOpenPdf, onDownloadPdf }) {
               <div style={{ fontSize: 12, color: '#059669', marginTop: 2 }}>
                 ✓ Tersedia di Supabase Storage
               </div>
-            ) : pdfMeta ? (
-              <div style={{ fontSize: 12, color: '#059669', marginTop: 2 }}>
-                ✓ {pdfMeta.fileName} ({formatFileSize(pdfMeta.fileSize)})
-              </div>
             ) : (
               <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
                 Soft file PDF belum diunggah untuk SPK ini.
               </div>
             )}
           </div>
-          {(item.file || pdfMeta) && (
+          {item.file && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm btn-primary" onClick={onOpenPdf}>
                 <Eye size={13} /> Buka Pratinjau PDF
