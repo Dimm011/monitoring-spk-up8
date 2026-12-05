@@ -727,9 +727,16 @@ export default function App() {
       <aside className="sidebar">
         <div className="sidebar-brand">
           <img src="/pln-logo.png" alt="Logo PLN" className="brand-logo" />
-          <div>
-            <div className="brand-title">MONITORING SPK</div>
-            <div className="brand-sub">UP 8 SUMBAGUT • Executive</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img
+              src="/pln-es-up8.jpg"
+              alt="Logo PLN ES UP8"
+              style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: '#fff' }}
+            />
+            <div>
+              <div className="brand-title">MONITORING SPK</div>
+              <div className="brand-sub">UP 8 SUMBAGUT • Executive</div>
+            </div>
           </div>
         </div>
 
@@ -1104,6 +1111,54 @@ export default function App() {
                       <Edit3 size={13} /> Atur Pagu Kode
                     </button>
                   )}
+                </div>
+
+                {/* Ringkasan Grafik Pie/Donut Penyerapan Pagu Anggaran per Kode */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 28, padding: '10px 6px 18px', borderBottom: '1px solid #e2e8f0', marginBottom: 14 }}>
+                  {(() => {
+                    const pct = Math.max(0, Math.min(100, stats.totalPrkPct));
+                    const r = 48;
+                    const c = 2 * Math.PI * r;
+                    const dash = (pct / 100) * c;
+                    return (
+                      <svg width="124" height="124" viewBox="0 0 124 124" style={{ flexShrink: 0 }}>
+                        <circle cx="62" cy="62" r={r} fill="transparent" stroke="#334155" strokeWidth="18" />
+                        <g transform="rotate(-90 62 62)">
+                          <circle
+                            cx="62"
+                            cy="62"
+                            r={r}
+                            fill="transparent"
+                            stroke={stats.totalPrkSisa < 0 ? '#dc2626' : '#10b981'}
+                            strokeWidth="18"
+                            strokeDasharray={`${dash} ${c - dash}`}
+                          />
+                        </g>
+                        <text x="62" y="60" textAnchor="middle" fontSize="18" fontWeight="800" fill="#0f172a">
+                          {stats.totalPrkPct.toFixed(1)}%
+                        </text>
+                        <text x="62" y="76" textAnchor="middle" fontSize="11" fill="#64748b">
+                          Terserap
+                        </text>
+                      </svg>
+                    );
+                  })()}
+                  <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 8, fontSize: 13.5 }}>
+                      <span style={{ color: '#64748b', fontWeight: 500 }}>Total Pagu</span>
+                      <strong style={{ color: '#0f172a' }}>{formatRupiah(stats.totalPrkPagu)}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 8, fontSize: 13.5 }}>
+                      <span style={{ color: '#64748b', fontWeight: 500 }}>Realisasi (Terserap)</span>
+                      <strong style={{ color: '#0284c7' }}>{formatRupiah(stats.totalPrkTerserap)}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5 }}>
+                      <span style={{ color: '#64748b', fontWeight: 500 }}>Sisa Pagu Anggaran</span>
+                      <strong style={{ color: stats.totalPrkSisa < 0 ? '#dc2626' : '#059669' }}>
+                        {stats.totalPrkSisa < 0 ? `(${formatRupiah(Math.abs(stats.totalPrkSisa))})` : formatRupiah(stats.totalPrkSisa)}
+                      </strong>
+                    </div>
+                  </div>
                 </div>
                 <div className="table-wrap">
                   <table>
