@@ -471,23 +471,27 @@ export default function App() {
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count);
 
-    // Hitung Realisasi & Sisa Pagu per Kode Anggaran
+    // Hitung Realisasi, Jumlah SPK, & Sisa Pagu per Kode Anggaran
     const prkTotals = {};
+    const prkCounts = {};
     enrichedUp8.forEach((item) => {
       const k = (item.kodeAnggaran || '').split(' ')[0].trim();
       if (k) {
         prkTotals[k] = (prkTotals[k] || 0) + (Number(item.nilaiSpk) || 0);
+        prkCounts[k] = (prkCounts[k] || 0) + 1;
       }
     });
 
     const prkAbsorption = KODE_ANGGARAN_LIST.map((ref) => {
       const pagu = Number(prkBudgets[ref.kode]) || 0;
       const terserap = prkTotals[ref.kode] || 0;
+      const jumlahSpk = prkCounts[ref.kode] || 0;
       const sisa = pagu - terserap;
       const pct = pagu > 0 ? (terserap / pagu) * 100 : 0;
       return {
         kode: ref.kode,
         nama: ref.nama.replace(`${ref.kode} - `, ''),
+        jumlahSpk,
         pagu,
         terserap,
         sisa,
@@ -1164,13 +1168,13 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Realisasi & Penyerapan per Kode Anggaran (Persegi Panjang Full Width) */}
+              {/* Realisasi & Penyerapan per Kode Anggaran */}
               <div className="card">
                 <div className="card-header">
                   <div>
                     <h3 className="card-title">Realisasi &amp; Penyerapan per Kode Anggaran</h3>
                     <span style={{ fontSize: 12, color: '#64748b' }}>
-                      Total Terserap: {formatRupiahCompact(stats.totalPrkTerserap)} dari {formatRupiahCompact(stats.totalPrkPagu)} ({stats.totalPrkPct.toFixed(1)}%)
+                      Jumlah SPK dan nilai SPK (terserap) terhadap pagu awal tiap kode anggaran
                     </span>
                   </div>
                   {permissions.canEditBudget && (
@@ -1180,61 +1184,126 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Ringkasan Grafik Pie/Donut Penyerapan Pagu Anggaran per Kode */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 28, padding: '10px 6px 18px', borderBottom: '1px solid #e2e8f0', marginBottom: 14 }}>
-                  {(() => {
-                    const pct = Math.max(0, Math.min(100, stats.totalPrkPct));
-                    const r = 48;
-                    const c = 2 * Math.PI * r;
-                    const dash = (pct / 100) * c;
-                    return (
-                      <svg width="124" height="124" viewBox="0 0 124 124" style={{ flexShrink: 0 }}>
-                        <circle cx="62" cy="62" r={r} fill="transparent" stroke="#334155" strokeWidth="18" />
-                        <g transform="rotate(-90 62 62)">
-                          <circle
-                            cx="62"
-                            cy="62"
-                            r={r}
-                            fill="transparent"
-                            stroke={stats.totalPrkSisa < 0 ? '#dc2626' : '#10b981'}
-                            strokeWidth="18"
-                            strokeDasharray={`${dash} ${c - dash}`}
-                          />
-                        </g>
-                        <text x="62" y="60" textAnchor="middle" fontSize="18" fontWeight="800" fill="#0f172a">
-                          {stats.totalPrkPct.toFixed(1)}%
-                        </text>
-                        <text x="62" y="76" textAnchor="middle" fontSize="11" fill="#64748b">
-                          Terserap
-                        </text>
-                      </svg>
-                    );
-                  })()}
-                  <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 8, fontSize: 13.5 }}>
-                      <span style={{ color: '#64748b', fontWeight: 500 }}>Total Pagu</span>
-                      <strong style={{ color: '#0f172a' }}>{formatRupiah(stats.totalPrkPagu)}</strong>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 8, fontSize: 13.5 }}>
-                      <span style={{ color: '#64748b', fontWeight: 500 }}>Realisasi (Terserap)</span>
-                      <strong style={{ color: '#0284c7' }}>{formatRupiah(stats.totalPrkTerserap)}</strong>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5 }}>
-                      <span style={{ color: '#64748b', fontWeight: 500 }}>Sisa Pagu Anggaran</span>
-                      <strong style={{ color: stats.totalPrkSisa < 0 ? '#dc2626' : '#059669' }}>
-                        {stats.totalPrkSisa < 0 ? `(${formatRupiah(Math.abs(stats.totalPrkSisa))})` : formatRupiah(stats.totalPrkSisa)}
-                      </strong>
+                {/* 5 KPI Mini-Cards */}
+                <div className="kpi-grid" style={{ marginBottom: 16 }}>
+                  <div className="kpi-card" style={{ padding: '12px 14px', cursor: 'default' }}>
+                    <div className="kpi-top"><span>Total Pagu Awal</span></div>
+                    <div className="kpi-value" style={{ fontSize: 18 }}>{formatRupiah(stats.totalPrkPagu)}</div>
+                  </div>
+                  <div className="kpi-card" style={{ padding: '12px 14px', cursor: 'default' }}>
+                    <div className="kpi-top"><span>Total Nilai SPK (Terserap)</span></div>
+                    <div className="kpi-value" style={{ fontSize: 18, color: '#0284c7' }}>{formatRupiah(stats.totalPrkTerserap)}</div>
+                  </div>
+                  <div className="kpi-card" style={{ padding: '12px 14px', cursor: 'default' }}>
+                    <div className="kpi-top"><span>Sisa Pagu</span></div>
+                    <div className="kpi-value" style={{ fontSize: 18, color: stats.totalPrkSisa < 0 ? '#dc2626' : '#059669' }}>
+                      {stats.totalPrkSisa < 0 ? `(${formatRupiah(Math.abs(stats.totalPrkSisa))})` : formatRupiah(stats.totalPrkSisa)}
                     </div>
                   </div>
+                  <div className="kpi-card" style={{ padding: '12px 14px', cursor: 'default' }}>
+                    <div className="kpi-top"><span>Persentase Penyerapan</span></div>
+                    <div className="kpi-value" style={{ fontSize: 18 }}>{stats.totalPrkPct.toFixed(1)}%</div>
+                  </div>
+                  <div className="kpi-card" style={{ padding: '12px 14px', cursor: 'default' }}>
+                    <div className="kpi-top"><span>Total Jumlah SPK</span></div>
+                    <div className="kpi-value" style={{ fontSize: 18 }}>{stats.counts.total} SPK</div>
+                  </div>
                 </div>
+
+                {/* 2 Grafik: Nilai SPK per Kode Anggaran (Pie) & Jumlah SPK per Kode Anggaran (Bar) */}
+                <div className="grid-2" style={{ marginBottom: 16 }}>
+                  <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, background: '#f8fafc' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: 13.5, fontWeight: 700 }}>Nilai SPK per Kode Anggaran</h4>
+                    {(() => {
+                      const activePrk = stats.prkAbsorption.filter((x) => x.terserap > 0);
+                      const totalVal = Math.max(1, activePrk.reduce((s, x) => s + x.terserap, 0));
+                      const palette = ['#10b981', '#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#3b82f6'];
+                      const r = 46;
+                      const c = 2 * Math.PI * r;
+                      let offset = 0;
+                      const segs = activePrk.map((x, idx) => {
+                        const dash = (x.terserap / totalVal) * c;
+                        const out = {
+                          ...x,
+                          color: palette[idx % palette.length],
+                          dash,
+                          gap: c - dash,
+                          offset: -offset,
+                          sharePct: (x.terserap / totalVal) * 100,
+                        };
+                        offset += dash;
+                        return out;
+                      });
+                      if (segs.length === 0) {
+                        return <div style={{ fontSize: 12.5, color: '#64748b' }}>Belum ada nilai SPK terserap.</div>;
+                      }
+                      return (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
+                          <svg width="120" height="120" viewBox="0 0 120 120" style={{ flexShrink: 0 }}>
+                            <g transform="rotate(-90 60 60)">
+                              {segs.map((s) => (
+                                <circle
+                                  key={s.kode}
+                                  cx="60"
+                                  cy="60"
+                                  r={r}
+                                  fill="transparent"
+                                  stroke={s.color}
+                                  strokeWidth="24"
+                                  strokeDasharray={`${s.dash} ${s.gap}`}
+                                  strokeDashoffset={s.offset}
+                                />
+                              ))}
+                            </g>
+                          </svg>
+                          <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {segs.map((s) => (
+                              <div key={s.kode} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <span style={{ width: 9, height: 9, borderRadius: '50%', background: s.color, display: 'inline-block' }} />
+                                  {s.kode} {s.nama}
+                                </span>
+                                <strong>{s.sharePct.toFixed(1)}%</strong>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, background: '#f8fafc' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: 13.5, fontWeight: 700 }}>Jumlah SPK per Kode Anggaran</h4>
+                    {(() => {
+                      const withSpk = stats.prkAbsorption.filter((x) => x.jumlahSpk > 0).sort((a, b) => b.jumlahSpk - a.jumlahSpk);
+                      const maxSpk = Math.max(1, ...withSpk.map((x) => x.jumlahSpk));
+                      if (withSpk.length === 0) {
+                        return <div style={{ fontSize: 12.5, color: '#64748b' }}>Belum ada data SPK.</div>;
+                      }
+                      return withSpk.map((x) => (
+                        <div key={x.kode} className="bar-row" style={{ marginBottom: 8 }}>
+                          <div className="bar-label" style={{ fontSize: 12 }}>
+                            <span>{x.kode} — {x.nama}</span>
+                            <strong>{x.jumlahSpk} SPK</strong>
+                          </div>
+                          <div className="bar-track" style={{ height: 8 }}>
+                            <div className="bar-fill" style={{ width: `${Math.round((x.jumlahSpk / maxSpk) * 100)}%` }} />
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                </div>
+
                 <div className="table-wrap">
                   <table>
                     <thead>
                       <tr>
                         <th>Kode</th>
                         <th>Nama Anggaran</th>
+                        <th>Jumlah SPK</th>
+                        <th>Nilai SPK / Terserap (Rp)</th>
                         <th>Pagu Awal (Rp)</th>
-                        <th>Total Terserap (Rp)</th>
                         <th>Sisa Pagu (Rp)</th>
                         <th style={{ minWidth: 160 }}>Persentase Penyerapan</th>
                       </tr>
@@ -1246,10 +1315,11 @@ export default function App() {
                           <tr key={row.kode}>
                             <td><strong>{row.kode}</strong></td>
                             <td>{row.nama}</td>
-                            <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(row.pagu)}</td>
+                            <td>{row.jumlahSpk}</td>
                             <td style={{ whiteSpace: 'nowrap', fontWeight: 600, color: '#0284c7' }}>
                               {formatRupiah(row.terserap)}
                             </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(row.pagu)}</td>
                             <td style={{ whiteSpace: 'nowrap', fontWeight: 700, color: isOver ? '#dc2626' : '#059669' }}>
                               {isOver ? `(${formatRupiah(Math.abs(row.sisa))})` : formatRupiah(row.sisa)}
                             </td>
@@ -1276,8 +1346,9 @@ export default function App() {
                     <tfoot>
                       <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                         <td colSpan={2}>TOTAL</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(stats.totalPrkPagu)}</td>
+                        <td>{stats.counts.total}</td>
                         <td style={{ whiteSpace: 'nowrap', color: '#0284c7' }}>{formatRupiah(stats.totalPrkTerserap)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{formatRupiah(stats.totalPrkPagu)}</td>
                         <td style={{ whiteSpace: 'nowrap', color: stats.totalPrkSisa < 0 ? '#dc2626' : '#059669' }}>
                           {formatRupiah(stats.totalPrkSisa)}
                         </td>
