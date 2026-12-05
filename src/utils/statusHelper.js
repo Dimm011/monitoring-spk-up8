@@ -35,9 +35,27 @@ export function formatTanggal(dateStr) {
 
 export function diffDays(endDateStr, refDateStr) {
   if (!endDateStr) return null;
-  const end = new Date(`${endDateStr}T00:00:00`);
-  const ref = new Date(`${refDateStr}T00:00:00`);
-  if (Number.isNaN(end.getTime()) || Number.isNaN(ref.getTime())) return null;
+  const parseLocalMidnight = (str) => {
+    const parts = String(str).trim().split('-');
+    if (parts.length === 3) {
+      const [y, m, d] = parts.map(Number);
+      if (y && m && d) return new Date(y, m - 1, d, 0, 0, 0, 0);
+    }
+    const dt = new Date(str);
+    if (Number.isNaN(dt.getTime())) return null;
+    dt.setHours(0, 0, 0, 0);
+    return dt;
+  };
+
+  const end = parseLocalMidnight(endDateStr);
+  let ref;
+  if (refDateStr) {
+    ref = parseLocalMidnight(refDateStr);
+  } else {
+    ref = new Date();
+    ref.setHours(0, 0, 0, 0);
+  }
+  if (!end || !ref) return null;
   return Math.round((end.getTime() - ref.getTime()) / (1000 * 60 * 60 * 24));
 }
 
@@ -81,21 +99,23 @@ export function getContractStatus(item, refDateStr) {
     };
   }
 
-  if (sisaHari < 0) {
-    return {
-      code: 'EXPIRED',
-      label: `Selesai (${Math.abs(sisaHari)} hr lalu)`,
-      shortLabel: 'Selesai',
-      sisaHari,
-      priority: 3,
-    };
-  }
-
   if (sisaHari <= 7) {
+    const label =
+      sisaHari < 0
+        ? `KRITIS (Lewat ${Math.abs(sisaHari)} hr)`
+        : sisaHari === 0
+        ? 'OFF HARI INI!'
+        : `KRITIS H-${sisaHari} (Mau Off)`;
+    const shortLabel =
+      sisaHari < 0
+        ? `Lewat ${Math.abs(sisaHari)} hr`
+        : sisaHari === 0
+        ? 'OFF HARI INI'
+        : `H-${sisaHari} Kritis`;
     return {
       code: 'CRITICAL_H7',
-      label: sisaHari === 0 ? 'OFF HARI INI!' : `KRITIS H-${sisaHari} (Mau Off)`,
-      shortLabel: sisaHari === 0 ? 'OFF HARI INI' : `H-${sisaHari} Kritis`,
+      label,
+      shortLabel,
       sisaHari,
       priority: 1,
     };
