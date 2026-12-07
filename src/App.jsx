@@ -96,7 +96,33 @@ function getSafeFileName(item) {
   return `${spkNo}.pdf`;
 }
 
+function extractStoragePathFromUrl(url, bucket = 'spk-files') {
+  if (!url || typeof url !== 'string') return '';
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const idx = url.indexOf(marker);
+  if (idx !== -1) {
+    const rawPath = url.slice(idx + marker.length).split('?')[0];
+    try {
+      return decodeURIComponent(rawPath);
+    } catch {
+      return rawPath;
+    }
+  }
+  const bucketMarker = `/${bucket}/`;
+  const bIdx = url.indexOf(bucketMarker);
+  if (bIdx !== -1) {
+    const rawPath = url.slice(bIdx + bucketMarker.length).split('?')[0];
+    try {
+      return decodeURIComponent(rawPath);
+    } catch {
+      return rawPath;
+    }
+  }
+  return '';
+}
+
 function dbToSpk(row) {
+  const safeFile = getSafeFileUrl(row);
   return {
     id: row.id,
     no: Number(row.no) || 1,
@@ -114,13 +140,15 @@ function dbToSpk(row) {
     progresLakdan: row.progres_lakdan || 'SELESAI SPK',
     keterangan: row.keterangan || '',
     catatan: row.catatan || '',
-    file: getSafeFileUrl(row),
+    file: safeFile,
+    file_url: typeof row.file_url === 'string' ? row.file_url : safeFile,
     file_name: typeof row.file_name === 'string' ? row.file_name : '',
   };
 }
 
-function spkToDb(item) {
-  return {
+function spkToDb(item, includeExtendedFileCols = false) {
+  const safeFile = getSafeFileUrl(item);
+  const row = {
     id: item.id,
     no: Number(item.no) || 1,
     ul: item.ul || '',
@@ -137,9 +165,20 @@ function spkToDb(item) {
     progres_lakdan: item.progresLakdan || 'SELESAI SPK',
     keterangan: item.keterangan || '',
     catatan: item.catatan || '',
-    file: item.file || '',
+    file: safeFile || '',
     updated_at: new Date().toISOString(),
   };
+  if (includeExtendedFileCols) {
+    row.file_url =
+      typeof item.file_url === 'string' && item.file_url.trim()
+        ? item.file_url.trim()
+        : safeFile || null;
+    row.file_name =
+      typeof item.file_name === 'string' && item.file_name.trim()
+        ? item.file_name.trim()
+        : null;
+  }
+  return row;
 }
 
 function getTodayStr() {
@@ -178,7 +217,109 @@ function getRowClass(code) {
   return '';
 }
 
-function SpkActionButtons({ item, refDate, canUpload, canDownload, onUploadPdf, onPreviewSpk, onDownloadPdf }) {
+function computeRekapSummary(items, getGroup) {
+  const map = new Map();
+  let totalNilai = 0;
+  let totalJumlah = 0;
+
+  items.forEach((item) => {
+    const { key, label, isEmpty } = getGroup(item);
+    const val = Number(item.nilaiSpk) || 0;
+    const prev = map.get(key) || { key, label, isEmpty, jumlah: 0, nilai: 0 };
+    prev.jumlah += 1;
+    prev.nilai += val;
+    map.set(key, prev);
+    totalJumlah += 1;
+    totalNilai += val;
+  });
+
+  const rows = Array.from(map.values())
+    .sort((a, b) => b.nilai - a.nilai)
+    .map((row) => ({
+      ...row,
+      pct: totalNilai > 0 ? (row.nilai / totalNilai) * 100 : 0,
+    }));
+
+  const uniqueCount = rows.filter((r) => !r.isEmpty).length;
+  return { rows, totalJumlah, totalNilai, uniqueCount };
+}
+
+function DashboardRekapCard({ title, badgeText, badgeClass, entityHeader, barClass, summary }) {
+  return (
+    <div className="rekap-card">
+      <div className="card-header">
+        <h3 className="card-title">{title}</h3>
+        <span className={badgeClass}>{badgeText}</span>
+      </div>
+      <div className="table-wrap">
+        <table className="rekap-table">
+          <thead>
+            <tr>
+              <th style={{ width: 42 }}>No</th>
+              <th>{entityHeader}</th>
+              <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Jumlah SPK</th>
+              <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>Nilai SPK (Rp)</th>
+              <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>% Nilai</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.rows.length === 0 ? (
+              <tr>
+                <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>
+                  Belum ada data SPK.
+                </td>
+              </tr>
+            ) : (
+              <>
+                {summary.rows.map((row, idx) => (
+                  <tr key={row.key}>
+                    <td>{idx + 1}</td>
+                    <td style={{ fontWeight: 600, color: row.isEmpty ? '#64748b' : '#0f172a' }}>
+                      {row.label}
+                    </td>
+                    <td style={{ textAlign: 'right', fontWeight: 600 }}>{row.jumlah}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{formatRupiah(row.nilai)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <div className="rekap-pct-cell">
+                        <span className="rekap-pct-text">{row.pct.toFixed(1)}%</span>
+                        <div className="rekap-bar-track">
+                          <div className={barClass} style={{ width: `${Math.min(100, row.pct)}%` }} />
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                <tr className="rekap-total-row">
+                  <td></td>
+                  <td>TOTAL</td>
+                  <td style={{ textAlign: 'right' }}>{summary.totalJumlah}</td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {formatRupiah(summary.totalNilai)}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    {summary.totalNilai > 0 ? '100%' : '0%'}
+                  </td>
+                </tr>
+              </>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function SpkActionButtons({
+  item,
+  refDate,
+  canUpload,
+  canDownload,
+  canDeletePdf,
+  onUploadPdf,
+  onPreviewSpk,
+  onDownloadPdf,
+  onDeletePdf,
+}) {
   const [openMenu, setOpenMenu] = useState(false);
   const inputRef = useRef(null);
   const hasPdf = Boolean(getSafeFileUrl(item));
@@ -257,6 +398,16 @@ function SpkActionButtons({ item, refDate, canUpload, canDownload, onUploadPdf, 
       >
         <Eye size={13} /> Preview
       </button>
+
+      {hasPdf && canDeletePdf && onDeletePdf && (
+        <button
+          className="btn btn-sm btn-outline"
+          onClick={() => onDeletePdf(item.id, item.nomorSpk)}
+          title="Hapus Soft File PDF"
+        >
+          <Trash2 size={13} color="#dc2626" />
+        </button>
+      )}
     </div>
   );
 }
@@ -574,6 +725,29 @@ export default function App() {
     return Array.from(map.values()).sort((a, b) => b.nilai - a.nilai);
   }, [enrichedUp8]);
 
+  // Rekapitulasi Dashboard: per Unit Layanan (UL) & per Mitra Kerja / Subkon
+  const ulRekap = useMemo(
+    () =>
+      computeRekapSummary(enrichedUp8, (item) => {
+        const raw = (item.ul || '').trim();
+        return raw
+          ? { key: raw.toUpperCase(), label: raw, isEmpty: false }
+          : { key: '__EMPTY_UL__', label: 'Belum Ada UL', isEmpty: true };
+      }),
+    [enrichedUp8]
+  );
+
+  const mitraRekap = useMemo(
+    () =>
+      computeRekapSummary(enrichedUp8, (item) => {
+        const normalized = normalizeVendorName(item.vendor);
+        return normalized
+          ? { key: normalized, label: normalized, isEmpty: false }
+          : { key: '__EMPTY_MITRA__', label: 'BELUM ADA MITRA', isEmpty: true };
+      }),
+    [enrichedUp8]
+  );
+
   const handleUploadSpkPdf = async (spkId, nomorSpk, file) => {
     if (!isSupabaseConfigured || !supabase) {
       showToast('Supabase belum dikonfigurasi di .env.local.');
@@ -652,17 +826,46 @@ export default function App() {
 
   const handleDeletePdf = async (spkId, nomorSpk) => {
     if (!window.confirm(`Hapus soft file PDF untuk SPK ${nomorSpk}?`)) return;
+    const targetItem = spkList.find((x) => x.id === spkId);
+
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase
+      const fileUrl = getSafeFileUrl(targetItem);
+      const storagePaths = [];
+      const extractedPath = extractStoragePathFromUrl(fileUrl, 'spk-files');
+      if (extractedPath) {
+        storagePaths.push(extractedPath);
+      } else if (targetItem?.file_name) {
+        storagePaths.push(`${spkId}_${targetItem.file_name.replace(/[^a-zA-Z0-9._-]/g, '_')}`);
+      }
+
+      if (storagePaths.length > 0) {
+        const { error: storageErr } = await supabase.storage.from('spk-files').remove(storagePaths);
+        if (storageErr) {
+          showToast(`Gagal menghapus file PDF di Storage: ${storageErr.message}`);
+          return;
+        }
+      }
+
+      const { error: updateErr } = await supabase
         .from('spk')
-        .update({ file: '', updated_at: new Date().toISOString() })
+        .update({ file: null, file_url: null, file_name: null, updated_at: new Date().toISOString() })
         .eq('id', spkId);
-      if (error) {
-        showToast(`Gagal menghapus link PDF: ${error.message}`);
-        return;
+
+      if (updateErr) {
+        const { error: fallbackErr } = await supabase
+          .from('spk')
+          .update({ file: null, updated_at: new Date().toISOString() })
+          .eq('id', spkId);
+        if (fallbackErr) {
+          showToast(`Gagal menghapus link PDF: ${fallbackErr.message}`);
+          return;
+        }
       }
     }
-    setSpkList((prev) => prev.map((x) => (x.id === spkId ? { ...x, file: '' } : x)));
+
+    setSpkList((prev) =>
+      prev.map((x) => (x.id === spkId ? { ...x, file: '', file_url: '', file_name: '' } : x))
+    );
     showToast(`Soft file PDF ${nomorSpk} dihapus.`);
   };
 
@@ -732,16 +935,69 @@ export default function App() {
   };
 
   const handleResetData = async () => {
-    if (!window.confirm('Kembalikan data ke 80 SPK awal dari laporan?')) return;
+    if (!window.confirm('Kembalikan data ke 80 SPK awal dari laporan? (Soft file PDF yang sudah diunggah akan tetap dipertahankan)')) return;
+
+    const pdfByNomorSpk = new Map();
+    const pdfById = new Map();
+
+    const registerPdfMeta = (row) => {
+      const fileUrl = getSafeFileUrl(row);
+      if (!fileUrl) return;
+      const meta = {
+        file: fileUrl,
+        file_url: typeof row.file_url === 'string' && row.file_url.trim() ? row.file_url.trim() : fileUrl,
+        file_name: typeof row.file_name === 'string' ? row.file_name : '',
+      };
+      const nomorKey = String(row.nomor_spk || row.no_spk || row.nomorSpk || '').trim();
+      if (nomorKey) pdfByNomorSpk.set(nomorKey, meta);
+      if (row.id) pdfById.set(row.id, meta);
+    };
+
+    // Gunakan state lokal terlebih dahulu sebagai cadangan, lalu timpa dengan data terbaru dari Supabase
+    spkList.forEach(registerPdfMeta);
+
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from('spk').upsert(SPK_UP8_INITIAL.map(spkToDb), { onConflict: 'id' });
-      if (error) {
-        showToast(`Gagal reset data di Supabase: ${error.message}`);
+      const { data: existingRows, error: fetchErr } = await supabase.from('spk').select('*');
+      if (fetchErr) {
+        showToast(`Gagal membaca data PDF saat ini dari Supabase: ${fetchErr.message}`);
         return;
       }
+      if (Array.isArray(existingRows)) {
+        existingRows.forEach(registerPdfMeta);
+      }
     }
-    setSpkList(SPK_UP8_INITIAL);
-    showToast('Data dikembalikan ke dataset awal (80 SPK) di Supabase.');
+
+    const mergedInitial = SPK_UP8_INITIAL.map((item) => {
+      const nomorKey = String(item.nomorSpk || '').trim();
+      const preserved = (nomorKey && pdfByNomorSpk.get(nomorKey)) || pdfById.get(item.id);
+      if (!preserved) return item;
+      return {
+        ...item,
+        file: preserved.file,
+        file_url: preserved.file_url,
+        file_name: preserved.file_name,
+      };
+    });
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('spk')
+        .upsert(mergedInitial.map((item) => spkToDb(item, true)), { onConflict: 'id' });
+
+      if (error) {
+        // Fallback jika kolom file_url / file_name belum ada di tabel spk
+        const { error: fallbackErr } = await supabase
+          .from('spk')
+          .upsert(mergedInitial.map((item) => spkToDb(item, false)), { onConflict: 'id' });
+        if (fallbackErr) {
+          showToast(`Gagal reset data di Supabase: ${fallbackErr.message}`);
+          return;
+        }
+      }
+    }
+
+    setSpkList(mergedInitial);
+    showToast('Data dikembalikan ke dataset awal (80 SPK) di Supabase dengan soft file PDF tetap dipertahankan.');
   };
 
   // SVG Donut chart segments
@@ -1044,6 +1300,26 @@ export default function App() {
                   <div className="kpi-value">{uploadedPdfCount} / {stats.counts.total}</div>
                   <div className="kpi-sub">Dokumen SPK terunggah</div>
                 </div>
+              </div>
+
+              {/* 2 Tabel Rekapitulasi Dashboard: UL & Mitra Kerja / Subkon */}
+              <div className="rekap-grid-2">
+                <DashboardRekapCard
+                  title="Jumlah SPK & Nilai per Unit Layanan (UL)"
+                  badgeText={`${ulRekap.uniqueCount} UL`}
+                  badgeClass="rekap-badge rekap-badge-blue"
+                  entityHeader="Unit Layanan (UL)"
+                  barClass="rekap-bar-fill-blue"
+                  summary={ulRekap}
+                />
+                <DashboardRekapCard
+                  title="Jumlah SPK & Nilai per Mitra Kerja / Subkon"
+                  badgeText={`${mitraRekap.uniqueCount} mitra`}
+                  badgeClass="rekap-badge rekap-badge-purple"
+                  entityHeader="Mitra Kerja / Subkon"
+                  barClass="rekap-bar-fill-purple"
+                  summary={mitraRekap}
+                />
               </div>
 
               {/* Penyerapan Anggaran AO & AI */}
@@ -1520,9 +1796,11 @@ export default function App() {
                             refDate={refDate}
                             canUpload={permissions.canUpload}
                             canDownload={permissions.canDownload}
+                            canDeletePdf={permissions.canDelete}
                             onUploadPdf={handleUploadSpkPdf}
                             onPreviewSpk={(spkItem) => setPreviewSpk(spkItem)}
                             onDownloadPdf={handleDownloadPdf}
+                            onDeletePdf={handleDeletePdf}
                           />
                         </td>
                         {(permissions.canEdit || permissions.canDelete) && (
@@ -1608,19 +1886,12 @@ export default function App() {
                                 refDate={refDate}
                                 canUpload={permissions.canUpload}
                                 canDownload={permissions.canDownload}
+                                canDeletePdf={permissions.canDelete}
                                 onUploadPdf={handleUploadSpkPdf}
                                 onPreviewSpk={(spkItem) => setPreviewSpk(spkItem)}
                                 onDownloadPdf={handleDownloadPdf}
+                                onDeletePdf={handleDeletePdf}
                               />
-                              {hasRemotePdf && permissions.canDelete && (
-                                <button
-                                  className="btn btn-sm btn-outline"
-                                  onClick={() => handleDeletePdf(item.id, item.nomorSpk)}
-                                  title="Hapus Soft File PDF"
-                                >
-                                  <Trash2 size={13} color="#dc2626" />
-                                </button>
-                              )}
                             </div>
                           </td>
                         </tr>
