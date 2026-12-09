@@ -1135,12 +1135,6 @@ export default function App() {
           </div>
 
           <div className="topbar-actions">
-            <div className="user-session-pill" title={dbStatus === 'connected' ? 'Terhubung ke Supabase Realtime' : 'Mode Lokal (isi .env.local untuk aktifkan Supabase)'}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: dbStatus === 'connected' ? '#059669' : '#d97706' }}>
-                {dbStatus === 'connected' ? '🟢 Realtime' : '🟡 Lokal'}
-              </span>
-            </div>
-
             <div className="user-session-pill" title={currentRole?.description}>
               <span className="role-badge-pill" style={{ background: currentRole?.badgeColor || '#0284c7' }}>
                 {user.roleLabel}
@@ -2370,10 +2364,36 @@ function SpkModal({ item, onClose, onSave }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!form.jenisAnggaran || !form.kodeAnggaran) {
-      setFormError('Jenis Anggaran (AO / AI) dan Kode Anggaran wajib diisi (*).');
+
+    const requiredFields = [
+      { key: 'nomorSpk', label: 'Nomor SPK' },
+      { key: 'ul', label: 'UL (Unit Layanan)' },
+      { key: 'jenisAnggaran', label: 'Jenis Anggaran (AO / AI)' },
+      { key: 'kodeAnggaran', label: 'Kode Anggaran' },
+      { key: 'uraian', label: 'Uraian Pekerjaan' },
+      { key: 'dpp', label: 'DPP (Rp)' },
+      { key: 'ppn', label: 'PPN 11% (Rp)' },
+      { key: 'nilaiSpk', label: 'Nilai SPK Total' },
+      { key: 'vendor', label: 'Mitra / Vendor' },
+      { key: 'progresLakdan', label: 'Progres Lakdan' },
+      { key: 'mulai', label: 'Tanggal Mulai' },
+      { key: 'berakhir', label: 'Tanggal Berakhir' },
+    ];
+
+    const missingFields = requiredFields.filter((field) => {
+      const value = form[field.key];
+      if (['dpp', 'ppn', 'nilaiSpk'].includes(field.key)) {
+        return value === '' || value === null || value === undefined || Number(value) <= 0;
+      }
+      return !value || String(value).trim() === '';
+    });
+
+    if (missingFields.length > 0) {
+      const daftarKosong = missingFields.map((f) => f.label).join(', ');
+      setFormError(`Data belum lengkap! Harap isi: ${daftarKosong}.`);
       return;
     }
+
     setFormError('');
     onSave(
       {
