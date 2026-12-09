@@ -49,6 +49,11 @@ import {
   importFromExcel,
 } from './utils/exportHelper';
 
+const formatRupiahFull = (nilai) => {
+  const angka = Math.round(Number(nilai) || 0);
+  return `Rp. ${angka.toLocaleString('id-ID')},-`;
+};
+
 const DEFAULT_BUDGET = {
   paguAO: 25_000_000_000, // Rp 25 M
   paguAI: 10_000_000_000, // Rp 10 M
@@ -1348,14 +1353,14 @@ export default function App() {
                       <span className="badge badge-proses">{stats.pctAO.toFixed(1)}% Terserap</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                      <span>Realisasi: <strong>{formatRupiahCompact(stats.realisasiAO)}</strong> ({formatRupiah(stats.realisasiAO)})</span>
-                      <span>Pagu: <strong>{formatRupiahCompact(stats.paguAO)}</strong></span>
+                      <span>Realisasi: <strong>{formatRupiahFull(stats.realisasiAO)}</strong> ({formatRupiah(stats.realisasiAO)})</span>
+                      <span>Pagu: <strong>{formatRupiahFull(stats.paguAO)}</strong></span>
                     </div>
                     <div className="budget-track">
                       <div className="budget-fill-ao" style={{ width: `${Math.min(100, stats.pctAO)}%` }} />
                     </div>
                     <div style={{ fontSize: 12, color: '#64748b' }}>
-                      Sisa Anggaran AO: <strong>{formatRupiahCompact(Math.max(0, stats.paguAO - stats.realisasiAO))}</strong>
+                      Sisa Anggaran AO: <strong>{formatRupiahFull(Math.max(0, stats.paguAO - stats.realisasiAO))}</strong>
                     </div>
                   </div>
 
@@ -1368,14 +1373,14 @@ export default function App() {
                       <span className="badge badge-warning">{stats.pctAI.toFixed(1)}% Terserap</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                      <span>Realisasi: <strong>{formatRupiahCompact(stats.realisasiAI)}</strong> ({formatRupiah(stats.realisasiAI)})</span>
-                      <span>Pagu: <strong>{formatRupiahCompact(stats.paguAI)}</strong></span>
+                      <span>Realisasi: <strong>{formatRupiahFull(stats.realisasiAI)}</strong> ({formatRupiah(stats.realisasiAI)})</span>
+                      <span>Pagu: <strong>{formatRupiahFull(stats.paguAI)}</strong></span>
                     </div>
                     <div className="budget-track">
                       <div className="budget-fill-ai" style={{ width: `${Math.min(100, stats.pctAI)}%` }} />
                     </div>
                     <div style={{ fontSize: 12, color: '#64748b' }}>
-                      Sisa Anggaran AI: <strong>{formatRupiahCompact(Math.max(0, stats.paguAI - stats.realisasiAI))}</strong>
+                      Sisa Anggaran AI: <strong>{formatRupiahFull(Math.max(0, stats.paguAI - stats.realisasiAI))}</strong>
                     </div>
                   </div>
                 </div>
@@ -2301,12 +2306,12 @@ function BudgetModal({ budget, onClose, onSave }) {
         </div>
         <form onSubmit={handleSubmit} className="form-grid">
           <label className="form-field full">
-            Pagu Anggaran Operasi — AO (Rp)
+            Pagu Anggaran Operasi — AO (Rp) 
             <input type="number" value={paguAO} onChange={(e) => setPaguAO(e.target.value)} />
             <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 400 }}>{formatRupiah(paguAO)} ({formatRupiahCompact(paguAO)})</span>
           </label>
           <label className="form-field full">
-            Pagu Anggaran Investasi — AI (Rp)
+            Pagu Anggaran Investasi — AI (Rp) <span className="text-red-500">*</span>
             <input type="number" value={paguAI} onChange={(e) => setPaguAI(e.target.value)} />
             <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 400 }}>{formatRupiah(paguAI)} ({formatRupiahCompact(paguAI)})</span>
           </label>
@@ -2395,11 +2400,11 @@ function SpkModal({ item, onClose, onSave }) {
         )}
         <form onSubmit={handleSubmit} className="form-grid">
           <label className="form-field">
-            Nomor SPK
+            <span>Nomor SPK <span style={{ color: '#dc2626' }}>*</span></span>
             <input required value={form.nomorSpk} onChange={(e) => setForm({ ...form, nomorSpk: e.target.value })} />
           </label>
           <label className="form-field">
-            UL (Unit Layanan)
+            <span>UL (Unit Layanan) <span style={{ color: '#dc2626' }}>*</span></span>
             <input
               type="text"
               placeholder="Ketik UL (mis. UL Medan / Lubuk Pakam)"
@@ -2436,32 +2441,32 @@ function SpkModal({ item, onClose, onSave }) {
             </select>
           </label>
           <label className="form-field full">
-            Uraian Pekerjaan
+            <span>Uraian Pekerjaan <span style={{ color: '#dc2626' }}>*</span></span>
             <textarea rows={2} required value={form.uraian} onChange={(e) => setForm({ ...form, uraian: e.target.value })} />
           </label>
           <label className="form-field">
-            DPP (Rp)
+            <span>DPP (Rp) <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="number" value={form.dpp} onChange={(e) => handleDppChange(e.target.value)} />
             <span style={{ fontSize: 11, color: '#64748b', fontWeight: 400 }}>{formatRupiah(form.dpp)}</span>
           </label>
           <label className="form-field">
-            PPN 11% (Rp)
+            <span>PPN 11% (Rp) <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="number" value={form.ppn} onChange={(e) => handlePpnChange(e.target.value)} />
             <span style={{ fontSize: 11, color: '#64748b', fontWeight: 400 }}>{formatRupiah(form.ppn)}</span>
           </label>
           <label className="form-field full">
-            Nilai SPK Total (DPP + PPN) (Rp)
+            <span>Nilai SPK Total (DPP + PPN) (Rp) <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="number" value={form.nilaiSpk} onChange={(e) => handleNilaiChange(e.target.value)} />
             <span style={{ fontSize: 11.5, color: '#0284c7', fontWeight: 600 }}>
               Rincian: {formatRupiah(form.dpp)} (DPP) + {formatRupiah(form.ppn)} (PPN) = {formatRupiah(form.nilaiSpk)}
             </span>
           </label>
           <label className="form-field">
-            Mitra / Vendor
+            <span>Mitra / Vendor <span style={{ color: '#dc2626' }}>*</span></span>
             <input value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })} />
           </label>
           <label className="form-field">
-            Progres Lakdan
+            <span>Progres Lakdan <span style={{ color: '#dc2626' }}>*</span></span>
             <select value={form.progresLakdan} onChange={(e) => setForm({ ...form, progresLakdan: e.target.value })}>
               <option value="SELESAI SPK">SELESAI SPK</option>
               <option value="PROSES SPK">PROSES SPK</option>
@@ -2469,23 +2474,23 @@ function SpkModal({ item, onClose, onSave }) {
             </select>
           </label>
           <label className="form-field">
-            Tanggal Mulai
+            <span>Tanggal Mulai <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="date" value={form.mulai} onChange={(e) => setForm({ ...form, mulai: e.target.value })} />
           </label>
           <label className="form-field">
-            Tanggal Berakhir
+            <span>Tanggal Berakhir <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="date" value={form.berakhir} onChange={(e) => setForm({ ...form, berakhir: e.target.value })} />
           </label>
           <label className="form-field full">
-            Upload Soft File SPK (PDF)
+            <span>Upload Soft File SPK (PDF) <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="file" accept=".pdf,application/pdf" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />
           </label>
           <label className="form-field">
-            Keterangan
+            <span>Keterangan <span style={{ color: '#dc2626' }}>*</span></span>
             <input value={form.keterangan} onChange={(e) => setForm({ ...form, keterangan: e.target.value })} />
           </label>
           <label className="form-field">
-            Catatan Tambahan
+            <span>Catatan Tambahan <span style={{ color: '#dc2626' }}>*</span></span>
             <input value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} />
           </label>
           <div className="form-field full" style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
