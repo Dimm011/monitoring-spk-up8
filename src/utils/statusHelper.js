@@ -61,10 +61,10 @@ export function diffDays(endDateStr, refDateStr) {
 
 /**
  * Menentukan kode warna & status masa berlaku SPK berdasarkan tanggal acuan:
- * - CRITICAL_H7 (Merah Menyala): Aktif, sisa 0 s/d 7 hari (mau off / tidak berlaku)
- * - WARNING_H30 (Kuning/Amber): Aktif, sisa 8 s/d 30 hari
+ * - EXPIRED (Abu-abu): Sudah melewati tanggal berakhir (sisa < 0) -> Selesai
+ * - CRITICAL_H7 (Merah Menyala): Aktif, sisa 0 s/d 1 hari (H-1 hingga H-0 / mau off)
+ * - WARNING_H30 (Kuning/Amber): Aktif, sisa 2 s/d 30 hari
  * - ACTIVE (Hijau): Aktif, sisa > 30 hari
- * - EXPIRED (Merah Gelap/Abu): Sudah melewati tanggal berakhir (sisa < 0)
  * - PROSES / NOTA_DINAS / BELUM_LENGKAP (Biru/Slate): Belum ada tanggal berakhir
  */
 export function getContractStatus(item, refDateStr) {
@@ -99,19 +99,19 @@ export function getContractStatus(item, refDateStr) {
     };
   }
 
-  if (sisaHari <= 7) {
-    const label =
-      sisaHari < 0
-        ? `KRITIS (Lewat ${Math.abs(sisaHari)} hr)`
-        : sisaHari === 0
-        ? 'OFF HARI INI!'
-        : `KRITIS H-${sisaHari} (Mau Off)`;
-    const shortLabel =
-      sisaHari < 0
-        ? `Lewat ${Math.abs(sisaHari)} hr`
-        : sisaHari === 0
-        ? 'OFF HARI INI'
-        : `H-${sisaHari} Kritis`;
+  if (sisaHari < 0) {
+    return {
+      code: 'EXPIRED',
+      label: `Selesai (Lewat ${Math.abs(sisaHari)} hr)`,
+      shortLabel: 'Selesai',
+      sisaHari,
+      priority: 3,
+    };
+  }
+
+  if (sisaHari <= 1) {
+    const label = sisaHari === 0 ? 'OFF HARI INI!' : `KRITIS H-${sisaHari} (Mau Off)`;
+    const shortLabel = sisaHari === 0 ? 'OFF HARI INI' : `H-${sisaHari} Kritis`;
     return {
       code: 'CRITICAL_H7',
       label,
