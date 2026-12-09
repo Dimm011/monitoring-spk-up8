@@ -61,10 +61,10 @@ export function diffDays(endDateStr, refDateStr) {
 
 /**
  * Menentukan kode warna & status masa berlaku SPK berdasarkan tanggal acuan:
- * - CRITICAL_H7 (Merah Menyala): Aktif, sisa 0 s/d 7 hari (mau off / tidak berlaku)
- * - WARNING_H30 (Kuning/Amber): Aktif, sisa 8 s/d 30 hari
- * - ACTIVE (Hijau): Aktif, sisa > 30 hari
- * - EXPIRED (Merah Gelap/Abu): Sudah melewati tanggal berakhir (sisa < 0)
+ * - EXPIRED (Abu-abu): Sudah melewati tanggal berakhir (sisa < 0) -> Selesai
+ * - CRITICAL_H7 (Merah Menyala): Aktif, sisa 0 s/d 7 hari (Kritis 7 hari selesai)
+ * - WARNING_H30 (Kuning/Amber): Aktif, sisa 8 s/d 14 hari (Waspada 14 hari)
+ * - ACTIVE (Hijau): Aktif, sisa > 14 hari (Aktif Aman > 30 hari)
  * - PROSES / NOTA_DINAS / BELUM_LENGKAP (Biru/Slate): Belum ada tanggal berakhir
  */
 export function getContractStatus(item, refDateStr) {
@@ -99,21 +99,21 @@ export function getContractStatus(item, refDateStr) {
     };
   }
 
-  if (sisaHari <= 7) {
-    const label =
-      sisaHari < 0
-        ? `KRITIS (Lewat ${Math.abs(sisaHari)} hr)`
-        : sisaHari === 0
-        ? 'OFF HARI INI!'
-        : `KRITIS H-${sisaHari} (Mau Off)`;
-    const shortLabel =
-      sisaHari < 0
-        ? `Lewat ${Math.abs(sisaHari)} hr`
-        : sisaHari === 0
-        ? 'OFF HARI INI'
-        : `H-${sisaHari} Kritis`;
+  if (sisaHari < 0) {
     return {
-      code: 'CRITICAL_H7',
+      code: 'EXPIRED',
+      label: `Selesai (Lewat ${Math.abs(sisaHari)} hr)`,
+      shortLabel: 'Selesai',
+      sisaHari,
+      priority: 3,
+    };
+  }
+
+  if (sisaHari <= 7) {
+    const label = sisaHari === 0 ? 'OFF HARI INI!' : `KRITIS H-${sisaHari} (7 Hari Selesai)`;
+    const shortLabel = sisaHari === 0 ? 'OFF HARI INI' : `H-${sisaHari} Kritis`;
+    return {
+      code: '<= 7',
       label,
       shortLabel,
       sisaHari,
@@ -121,10 +121,10 @@ export function getContractStatus(item, refDateStr) {
     };
   }
 
-  if (sisaHari <= 30) {
+  if (sisaHari <= 14) {
     return {
-      code: 'WARNING_H30',
-      label: `Perhatian H-${sisaHari}`,
+      code: '8–14',
+      label: `Waspada H-${sisaHari} (14 Hari)`,
       shortLabel: `H-${sisaHari} Waspada`,
       sisaHari,
       priority: 2,
@@ -133,7 +133,7 @@ export function getContractStatus(item, refDateStr) {
 
   return {
     code: 'ACTIVE',
-    label: `Aktif (${sisaHari} hr)`,
+    label: `Aktif Aman (${sisaHari} hr)`,
     shortLabel: 'Aktif Aman',
     sisaHari,
     priority: 2.5,

@@ -137,6 +137,8 @@ function dbToSpk(row) {
     uraian: row.uraian || '',
     vendor: row.vendor || '',
     nomorSpk: row.nomor_spk || '',
+    noAmandemen: row.no_amandemen || '',
+    perihalAmandemen: row.perihal_amandemen || '',
     dpp: Number(row.dpp) || 0,
     ppn: Number(row.ppn) || 0,
     nilaiSpk: Number(row.nilai_spk) || 0,
@@ -162,6 +164,8 @@ function spkToDb(item, includeExtendedFileCols = false) {
     uraian: item.uraian || '',
     vendor: item.vendor || '',
     nomor_spk: item.nomorSpk || '',
+    no_amandemen: item.noAmandemen || '',
+    perihal_amandemen: item.perihalAmandemen || '',
     dpp: Number(item.dpp) || 0,
     ppn: Number(item.ppn) || 0,
     nilai_spk: Number(item.nilaiSpk) || 0,
@@ -424,6 +428,13 @@ export default function App() {
   const [spkList, setSpkList] = useState([]);
 
   const [budgetConfig, setBudgetConfig] = useState(DEFAULT_BUDGET);
+  const [isPaguLocked, setIsPaguLocked] = useState(() => {
+    try {
+      return localStorage.getItem('pagu_locked') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [prkBudgets, setPrkBudgets] = useState(DEFAULT_PRK_BUDGETS);
 
   const [pdfPreview, setPdfPreview] = useState(null); // { title, fileName, url, item }
@@ -478,10 +489,24 @@ export default function App() {
           showToast(`Gagal memuat data anggaran dari Supabase: ${angErr.message}`);
         } else if (Array.isArray(angRows) && angRows.length > 0) {
           const nextPrk = { ...DEFAULT_PRK_BUDGETS };
+          let nextAO = null;
+          let nextAI = null;
           angRows.forEach((r) => {
-            nextPrk[r.kode] = Number(r.pagu_awal) || 0;
+            if (r.kode === 'PAGU_AO') {
+              nextAO = Number(r.pagu_awal) || 0;
+            } else if (r.kode === 'PAGU_AI') {
+              nextAI = Number(r.pagu_awal) || 0;
+            } else {
+              nextPrk[r.kode] = Number(r.pagu_awal) || 0;
+            }
           });
           setPrkBudgets(nextPrk);
+          if (nextAO !== null || nextAI !== null) {
+            setBudgetConfig((prev) => ({
+              paguAO: nextAO !== null ? nextAO : prev.paguAO,
+              paguAI: nextAI !== null ? nextAI : prev.paguAI,
+            }));
+          }
         }
 
         if (!spkErr) setDbStatus('connected');
@@ -510,7 +535,17 @@ export default function App() {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'anggaran' }, (payload) => {
         if (payload.new && payload.new.kode) {
-          setPrkBudgets((prev) => ({ ...prev, [payload.new.kode]: Number(payload.new.pagu_awal) || 0 }));
+          if (payload.new.kode === 'PAGU_AO') {
+            setBudgetConfig((prev) => ({ ...prev, paguAO: Number(payload.new.pagu_awal) || 0 }));
+            setIsPaguLocked(true);
+            try { localStorage.setItem('pagu_locked', 'true'); } catch {}
+          } else if (payload.new.kode === 'PAGU_AI') {
+            setBudgetConfig((prev) => ({ ...prev, paguAI: Number(payload.new.pagu_awal) || 0 }));
+            setIsPaguLocked(true);
+            try { localStorage.setItem('pagu_locked', 'true'); } catch {}
+          } else {
+            setPrkBudgets((prev) => ({ ...prev, [payload.new.kode]: Number(payload.new.pagu_awal) || 0 }));
+          }
         }
       })
       .subscribe((status) => {
@@ -528,10 +563,38 @@ export default function App() {
     setTimeout(() => setToast(''), 4000);
   };
 
-  const saveBudgetConfig = (nextBudget) => {
+  const saveBudgetConfig = async (nextBudget) => {
     setBudgetConfig(nextBudget);
+    setIsPaguLocked(true);
+    try {
+      localStorage.setItem('pagu_locked', 'true');
+    } catch {}
+    if (isSupabaseConfigured && supabase) {
+      const now = new Date().toISOString();
+      const rows = [
+        {
+          kode: 'PAGU_AO',
+          nama: 'Pagu Anggaran Operasi (AO)',
+          jenis: 'AO',
+          pagu_awal: Number(nextBudget.paguAO) || 0,
+          updated_at: now,
+        },
+        {
+          kode: 'PAGU_AI',
+          nama: 'Pagu Anggaran Investasi (AI)',
+          jenis: 'AI',
+          pagu_awal: Number(nextBudget.paguAI) || 0,
+          updated_at: now,
+        },
+      ];
+      const { error } = await supabase.from('anggaran').upsert(rows, { onConflict: 'kode' });
+      if (error) {
+        showToast(`Gagal menyimpan pagu AO/AI ke Supabase: ${error.message}`);
+        return;
+      }
+    }
     setBudgetModalOpen(false);
-    showToast('Pagu Anggaran AO & AI diperbarui.');
+    showToast('Pagu Anggaran AO & AI berhasil disimpan dan dikunci.');
   };
 
   const savePrkBudgets = async (nextPrk) => {
@@ -703,16 +766,24 @@ export default function App() {
   // Filtered SPK UP8 table
   const filteredUp8 = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return enrichedUp8.filter((item) => {
-      if (statusFilter !== 'ALL' && item.status.code !== statusFilter) return false;
-      if (prkFilter !== 'ALL' && !(item.kodeAnggaran || '').startsWith(prkFilter)) return false;
-      if (jenisFilter !== 'ALL' && (item.jenisAnggaran || 'AO').toUpperCase() !== jenisFilter) return false;
-      if (q) {
-        const hay = `${item.nomorSpk} ${item.ul || ''} ${item.uraian} ${item.vendor} ${item.kodeAnggaran} ${item.keterangan}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return enrichedUp8
+      .filter((item) => {
+        if (statusFilter !== 'ALL' && item.status.code !== statusFilter) return false;
+        if (prkFilter !== 'ALL' && !(item.kodeAnggaran || '').startsWith(prkFilter)) return false;
+        if (jenisFilter !== 'ALL' && (item.jenisAnggaran || 'AO').toUpperCase() !== jenisFilter) return false;
+        if (q) {
+          const hay = `${item.nomorSpk} ${item.ul || ''} ${item.uraian} ${item.vendor} ${item.kodeAnggaran} ${item.keterangan}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const cmpNomor = (a.nomorSpk || '').localeCompare(b.nomorSpk || '', undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
+        return cmpNomor !== 0 ? cmpNomor : (Number(a.no) || 0) - (Number(b.no) || 0);
+      });
   }, [enrichedUp8, statusFilter, prkFilter, jenisFilter, searchQuery]);
 
   // Rekap Vendor
@@ -1009,8 +1080,8 @@ export default function App() {
   const donutSegments = useMemo(() => {
     const items = [
       { label: 'Aktif Aman (>30h)', value: stats.counts.ACTIVE, color: '#10b981' },
-      { label: 'Kritis H-7', value: stats.counts.CRITICAL_H7, color: '#dc2626' },
-      { label: 'Waspada H-30', value: stats.counts.WARNING_H30, color: '#f59e0b' },
+      { label: 'Kritis (7 Hari Selesai)', value: stats.counts.CRITICAL_H7, color: '#dc2626' },
+      { label: 'Waspada (14 Hari)', value: stats.counts.WARNING_H30, color: '#f59e0b' },
       { label: 'Selesai', value: stats.counts.EXPIRED, color: '#94a3b8' },
       { label: 'Proses / Nota Dinas', value: stats.counts.PROSES + stats.counts.NOTA_DINAS + stats.counts.BELUM_LENGKAP, color: '#0284c7' },
     ];
@@ -1075,9 +1146,9 @@ export default function App() {
           </button>
 
           <button className={`nav-item ${activeTab === 'alerts' ? 'active' : ''}`} onClick={() => setActiveTab('alerts')}>
-            <span className="nav-left"><BellRing size={17} /> Alert H-7 &amp; Aktif</span>
+            <span className="nav-left"><BellRing size={17} /> Alert Masa Kontrak</span>
             {criticalH7List.length > 0 ? (
-              <span className="nav-pill red">{criticalH7List.length} H-7</span>
+              <span className="nav-pill red">{criticalH7List.length} H-1</span>
             ) : warningH30List.length > 0 ? (
               <span className="nav-pill amber">{warningH30List.length}</span>
             ) : (
@@ -1119,9 +1190,9 @@ export default function App() {
           <div><strong>Kode Warna Masa Berlaku:</strong></div>
           <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span>🟢 Hijau: Aktif Aman (&gt; 30 hr)</span>
-            <span>🟡 Kuning: Waspada (8–30 hr)</span>
-            <span>🔴 Merah: Kritis H-7 (Mau Off)</span>
-            <span>⚪ Abu: Selesai</span>
+            <span>🟡 Kuning: Waspada (14 hr)</span>
+            <span>🔴 Merah: Kritis (7 hr selesai)</span>
+            <span>⚪ Abu: Selesai (Tgl berakhir kontrak)</span>
           </div>
         </div>
       </aside>
@@ -1198,28 +1269,30 @@ export default function App() {
               <div className="warning-left">
                 <div className="pulse-dot" />
                 <div>
-                  <strong style={{ fontSize: 14 }}>
-                    PERINGATAN KRITIS H-7: {criticalH7List.length} SPK Aktif Akan Segera Off / Tidak Berlaku dalam ≤ 7 Hari!
+                  <strong style={{ fontSize: 15, display: 'block' }}>
+                    PERINGATAN KRITIS SPK AKAN BERAKHIR 7 HARI LAGI
                   </strong>
-                  <div style={{ fontSize: 12.5, marginTop: 3 }}>
-                    {criticalH7List.slice(0, 3).map((x) => `${x.nomorSpk} (${x.vendor || 'Tanpa Vendor'} — ${x.status.label})`).join(' • ')}
-                    {criticalH7List.length > 3 ? ` • +${criticalH7List.length - 3} lainnya` : ''}
+                  <div style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>
+                    {criticalH7List.length} KONTRAK
+                  </div>
+                  <div style={{ marginTop: 6 }}>
+                    <button
+                      className="btn btn-sm btn-rose"
+                      onClick={() => setActiveTab('alerts')}
+                      style={{ fontWeight: 700 }}
+                    >
+                      LIHAT : KLIK
+                    </button>
                   </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button className="btn btn-sm btn-rose" onClick={() => setActiveTab('alerts')}>
-                  <ShieldAlert size={14} /> Lihat Semua Warning H-7
-                </button>
-                <button className="btn btn-sm btn-outline" onClick={() => exportToPDF(criticalH7List, refDate, 'Peringatan Kritis H-7 Mau Off')}>
-                  <Download size={14} /> PDF Warning
-                </button>
-                {refDate !== getTodayStr() && (
+              {refDate !== getTodayStr() && (
+                <div style={{ display: 'flex', gap: 8 }}>
                   <button className="btn btn-sm btn-outline" onClick={() => setRefDate(getTodayStr())}>
                     <X size={14} /> Keluar Simulasi
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           ) : warningH30List.length > 0 ? (
             <div className="warning-banner amber">
@@ -1227,15 +1300,12 @@ export default function App() {
                 <AlertTriangle size={20} style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
                   <strong style={{ fontSize: 14 }}>
-                    PERHATIAN H-30: {warningH30List.length} SPK Aktif Berakhir dalam 8–30 Hari ke Depan (0 SPK di zona H-7 pada {formatTanggal(refDate)}).
+                    WASPADA (14 HARI): {warningH30List.length} SPK Aktif Berakhir dalam 8–14 Hari ke Depan.
                   </strong>
-                  <div style={{ fontSize: 12.5, marginTop: 3 }}>
-                    Segera siapkan perpanjangan/amandemen sebelum memasuki zona kritis H-7.
-                  </div>
                 </div>
               </div>
               <button className="btn btn-sm btn-outline" onClick={() => setActiveTab('alerts')}>
-                Cek Jadwal Berakhir
+                LIHAT : KLIK
               </button>
             </div>
           ) : (
@@ -1253,9 +1323,9 @@ export default function App() {
           <div className="legend-strip">
             <strong style={{ marginRight: 4 }}>Kode Warna SPK:</strong>
             <span className="badge badge-active">🟢 Aktif Aman (&gt; 30 Hari)</span>
-            <span className="badge badge-warning">🟡 Waspada (8 – 30 Hari)</span>
-            <span className="badge badge-critical">🔴 Kritis H-7 (≤ 7 Hari Mau Off)</span>
-            <span className="badge badge-expired">⚪ Selesai</span>
+            <span className="badge badge-warning">🟡 Waspada (14 Hari)</span>
+            <span className="badge badge-critical">🔴 Kritis (7 Hari Selesai)</span>
+            <span className="badge badge-expired">⚪ Selesai (Tgl Berakhir Kontrak)</span>
             <span className="badge badge-proses">🔵 Proses SPK</span>
             <span className="badge badge-nota">🟣 Nota Dinas</span>
           </div>
@@ -1277,21 +1347,21 @@ export default function App() {
                 </div>
 
                 <div className="kpi-card" style={{ borderColor: '#fca5a5', background: stats.counts.CRITICAL_H7 > 0 ? '#fef2f2' : '#fff' }} onClick={() => setActiveTab('alerts')}>
-                  <div className="kpi-top"><span style={{ color: '#b91c1c' }}>Kritis H-7 (Mau Off)</span><BellRing size={16} color="#dc2626" /></div>
+                  <div className="kpi-top"><span style={{ color: '#b91c1c' }}>Kritis (7 Hari Selesai)</span><BellRing size={16} color="#dc2626" /></div>
                   <div className="kpi-value" style={{ color: '#dc2626' }}>{stats.counts.CRITICAL_H7}</div>
-                  <div className="kpi-sub">Sisa ≤ 7 hari / off hari ini</div>
+                  <div className="kpi-sub">Sisa ≤ 7 hari lagi</div>
                 </div>
 
                 <div className="kpi-card" style={{ borderColor: '#fcd34d' }} onClick={() => setActiveTab('alerts')}>
-                  <div className="kpi-top"><span style={{ color: '#92400e' }}>Waspada H-30</span><Clock size={16} color="#f59e0b" /></div>
+                  <div className="kpi-top"><span style={{ color: '#92400e' }}>Waspada (14 Hari)</span><Clock size={16} color="#f59e0b" /></div>
                   <div className="kpi-value" style={{ color: '#d97706' }}>{stats.counts.WARNING_H30}</div>
-                  <div className="kpi-sub">Berakhir 8 – 30 hari lagi</div>
+                  <div className="kpi-sub">Berakhir 8 – 14 hari lagi</div>
                 </div>
 
                 <div className="kpi-card" onClick={() => { setStatusFilter('EXPIRED'); setActiveTab('spk-up8'); }}>
                   <div className="kpi-top"><span>Selesai</span><Calendar size={16} color="#64748b" /></div>
                   <div className="kpi-value" style={{ color: '#475569' }}>{stats.counts.EXPIRED}</div>
-                  <div className="kpi-sub">Melewati tgl berakhir</div>
+                  <div className="kpi-sub">Tgl berakhir kontrak</div>
                 </div>
 
                 <div className="kpi-card" onClick={() => setActiveTab('dokumen')}>
@@ -1347,7 +1417,7 @@ export default function App() {
                       <span className="badge badge-proses">{stats.pctAO.toFixed(1)}% Terserap</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                      <span>Realisasi: <strong>{formatRupiahFull(stats.realisasiAO)}</strong> ({formatRupiah(stats.realisasiAO)})</span>
+                      <span>Realisasi: <strong>{formatRupiahFull(stats.realisasiAO)}</strong></span>
                       <span>Pagu: <strong>{formatRupiahFull(stats.paguAO)}</strong></span>
                     </div>
                     <div className="budget-track">
@@ -1367,7 +1437,7 @@ export default function App() {
                       <span className="badge badge-warning">{stats.pctAI.toFixed(1)}% Terserap</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                      <span>Realisasi: <strong>{formatRupiahFull(stats.realisasiAI)}</strong> ({formatRupiah(stats.realisasiAI)})</span>
+                      <span>Realisasi: <strong>{formatRupiahFull(stats.realisasiAI)}</strong></span>
                       <span>Pagu: <strong>{formatRupiahFull(stats.paguAI)}</strong></span>
                     </div>
                     <div className="budget-track">
@@ -1716,10 +1786,10 @@ export default function App() {
                 />
                 <select className="select-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                   <option value="ALL">Semua Kode Warna</option>
-                  <option value="CRITICAL_H7">🔴 Kritis H-7 (Mau Off)</option>
-                  <option value="WARNING_H30">🟡 Waspada H-30</option>
+                  <option value="CRITICAL_H7">🔴 Kritis (7 Hari Selesai)</option>
+                  <option value="WARNING_H30">🟡 Waspada (14 Hari)</option>
                   <option value="ACTIVE">🟢 Aktif Aman (&gt;30h)</option>
-                  <option value="EXPIRED">⚪ Selesai</option>
+                  <option value="EXPIRED">⚪ Selesai (Tgl Berakhir Kontrak)</option>
                   <option value="PROSES">🔵 Proses SPK</option>
                   <option value="NOTA_DINAS">🟣 Nota Dinas</option>
                   <option value="BELUM_LENGKAP">Tanggal Kosong</option>
@@ -1770,9 +1840,9 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredUp8.map((item) => (
+                    {filteredUp8.map((item, idx) => (
                       <tr key={item.id} className={getRowClass(item.status.code)}>
-                        <td>{item.no}</td>
+                        <td><td>{idx + 1}</td></td>
                         <td><StatusBadge status={item.status} /></td>
                         <td style={{ whiteSpace: 'nowrap' }}>{item.ul || '-'}</td>
                         <td>
@@ -1902,17 +1972,17 @@ export default function App() {
             </div>
           )}
 
-          {/* TAB 4: ALERT H-7 & MASA KONTRAK */}
+          {/* TAB 4: ALERT H-1 & MASA KONTRAK */}
           {activeTab === 'alerts' && (
             <div className="card">
               <div className="card-header">
                 <div>
-                  <h3 className="card-title">Alert Masa Kontrak Aktif — Monitoring H-7 &amp; H-30</h3>
+                  <h3 className="card-title">Monitoring Kritis 7 Hari &amp; Waspada 14 Hari</h3>
                   <p style={{ margin: '4px 0 0', fontSize: 12.5, color: '#64748b' }}>
                     Menampilkan seluruh SPK yang masih berlaku per {formatTanggal(refDate)} ({activeAlerts.length} SPK aktif).
                   </p>
                 </div>
-                <button className="btn btn-sm btn-rose" onClick={() => exportToPDF(activeAlerts, refDate, 'Monitoring SPK Aktif & Warning H-7')}>
+                <button className="btn btn-sm btn-rose" onClick={() => exportToPDF(activeAlerts, refDate, 'Monitoring SPK Aktif & Warning H-1')}>
                   <FileText size={14} /> Export PDF Alert
                 </button>
               </div>
@@ -2121,7 +2191,7 @@ export default function App() {
                 <div className="table-wrap">
                   <table>
                     <thead>
-                      <tr><th>No</th><th>Nama Vendor / Mitra</th><th>Jumlah SPK</th><th>SPK Aktif</th><th>Kritis H-7</th><th>Total Nilai Kontrak</th></tr>
+                      <tr><th>No</th><th>Nama Vendor / Mitra</th><th>Jumlah SPK</th><th>SPK Aktif</th><th>Kritis (7 Hari)</th><th>Total Nilai Kontrak</th></tr>
                     </thead>
                     <tbody>
                       {vendorRekap.map((v, idx) => (
@@ -2130,7 +2200,7 @@ export default function App() {
                           <td style={{ fontWeight: 600 }}>{v.vendor}</td>
                           <td>{v.jumlah}</td>
                           <td><span className="badge badge-active">{v.aktif} Aktif</span></td>
-                          <td>{v.kritis > 0 ? <span className="badge badge-critical">{v.kritis} H-7</span> : '-'}</td>
+                          <td>{v.kritis > 0 ? <span className="badge badge-critical">{v.kritis} Kritis</span> : '-'}</td>
                           <td style={{ fontWeight: 700 }}>{formatRupiah(v.nilai)}</td>
                         </tr>
                       ))}
@@ -2226,6 +2296,11 @@ export default function App() {
       {budgetModalOpen && (
         <BudgetModal
           budget={budgetConfig}
+          isLocked={isPaguLocked}
+          onUnlock={() => {
+            setIsPaguLocked(false);
+            try { localStorage.setItem('pagu_locked', 'false'); } catch {}
+          }}
           onClose={() => setBudgetModalOpen(false)}
           onSave={saveBudgetConfig}
         />
@@ -2282,12 +2357,14 @@ export default function App() {
   );
 }
 
-function BudgetModal({ budget, onClose, onSave }) {
+function BudgetModal({ budget, isLocked, onUnlock, onClose, onSave }) {
   const [paguAO, setPaguAO] = useState(budget.paguAO);
   const [paguAI, setPaguAI] = useState(budget.paguAI);
+  const [locked, setLocked] = useState(isLocked);
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (locked) return;
     onSave({ paguAO: Number(paguAO) || 0, paguAI: Number(paguAI) || 0 });
   };
 
@@ -2300,18 +2377,31 @@ function BudgetModal({ budget, onClose, onSave }) {
         </div>
         <form onSubmit={handleSubmit} className="form-grid">
           <label className="form-field full">
-            Pagu Anggaran Operasi — AO (Rp) 
+            <span>Pagu Anggaran Operasi — AO (Rp) <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="number" value={paguAO} onChange={(e) => setPaguAO(e.target.value)} />
             <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 400 }}>{formatRupiah(paguAO)} ({formatRupiahCompact(paguAO)})</span>
           </label>
           <label className="form-field full">
-            Pagu Anggaran Investasi — AI (Rp) <span className="text-red-500">*</span>
+            <span>Pagu Anggaran Investasi — AI (Rp) <span style={{ color: '#dc2626' }}>*</span></span>
             <input type="number" value={paguAI} onChange={(e) => setPaguAI(e.target.value)} />
             <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 400 }}>{formatRupiah(paguAI)} ({formatRupiahCompact(paguAI)})</span>
           </label>
           <div className="form-field full" style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
             <button type="button" className="btn btn-outline" onClick={onClose}>Batal</button>
-            <button type="submit" className="btn btn-primary">Simpan Pagu</button>
+            {locked ? (
+              <button
+                type="button"
+                className="btn btn-warning"
+                onClick={() => {
+                  setLocked(false);
+                  if (onUnlock) onUnlock();
+                }}
+              >
+                Buka Kunci Pagu
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary">Simpan &amp; Kunci Pagu</button>
+            )}
           </div>
         </form>
       </div>
@@ -2378,6 +2468,8 @@ function SpkModal({ item, onClose, onSave }) {
       { key: 'progresLakdan', label: 'Progres Lakdan' },
       { key: 'mulai', label: 'Tanggal Mulai' },
       { key: 'berakhir', label: 'Tanggal Berakhir' },
+      { key: 'keterangan', label: 'Keterangan' },
+      { key: 'catatan', label: 'Catatan Tambahan' },
     ];
 
     const missingFields = requiredFields.filter((field) => {
@@ -2387,6 +2479,8 @@ function SpkModal({ item, onClose, onSave }) {
       }
       return !value || String(value).trim() === '';
     });
+
+    if (!form.id && !pdfFile) { missingFields.push({ key: 'pdfFile', label: 'Upload Soft File SPK (PDF)' }); }
 
     if (missingFields.length > 0) {
       const daftarKosong = missingFields.map((f) => f.label).join(', ');
@@ -2430,6 +2524,24 @@ function SpkModal({ item, onClose, onSave }) {
               placeholder="Ketik UL (mis. UL Medan / Lubuk Pakam)"
               value={form.ul}
               onChange={(e) => setForm({ ...form, ul: e.target.value })}
+            />
+          </label>
+          <label className="form-field">
+            No Amandemen
+            <input
+              type="text"
+              placeholder="Opsional (isi jika ada amandemen)"
+              value={form.noAmandemen || ''}
+              onChange={(e) => setForm({ ...form, noAmandemen: e.target.value })}
+            />
+          </label>
+          <label className="form-field">
+            Perihal Amandemen
+            <input
+              type="text"
+              placeholder="Opsional (isi perihal amandemen)"
+              value={form.perihalAmandemen || ''}
+              onChange={(e) => setForm({ ...form, perihalAmandemen: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -2551,6 +2663,18 @@ function SpkDetailModal({ item, onClose, onOpenPdf, onDownloadPdf }) {
             <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>Unit Layanan (UL)</div>
             <div style={{ fontWeight: 600, marginTop: 2 }}>{item.ul || '-'}</div>
           </div>
+          {(item.noAmandemen || item.perihalAmandemen) && (
+            <>
+              <div>
+                <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>No Amandemen</div>
+                <div style={{ fontWeight: 600, marginTop: 2 }}>{item.noAmandemen || '-'}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>Perihal Amandemen</div>
+                <div style={{ fontWeight: 600, marginTop: 2 }}>{item.perihalAmandemen || '-'}</div>
+              </div>
+            </>
+          )}
           <div>
             <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>Mitra / Vendor</div>
             <div style={{ fontWeight: 600, marginTop: 2 }}>{item.vendor || '-'}</div>
