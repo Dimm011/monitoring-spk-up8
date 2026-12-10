@@ -42,7 +42,7 @@ export default function LoginPage() {
               Contract &amp; Budget Monitoring System
             </h2>
             <p style={{ margin: 0, fontSize: 13.5, color: '#bae6fd', lineHeight: 1.5 }}>
-              Aplikasi Monitoring Kontrak SPK, Pengelolaan Dokumen Digital (PDF), dan Penyerapan Anggaran AO &amp; AI — <strong>PLN Electricity Services UP 8 SUMBAGUT</strong>.
+              Aplikasi Monitoring Kontrak SPK, Pengelolaan Dokumen Digital (PDF), dan Penyerapan Anggaran AO &amp; AI — <strong>PLN Services (AO-AI PLN Electricity) UP 8 SUMBAGUT</strong>.
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export default function LoginPage() {
               className="btn btn-primary"
               style={{ justifyContent: 'center', padding: '11px 14px', fontSize: 14, marginTop: 4 }}
             >
-              <KeyRound size={15} /> {submitting ? 'Memeriksa akun...' : 'Masuk ke Dashboard'}
+              <KeyRound size={15} /> {submitting ? 'Memeriksa akun...' : 'Log in'}
             </button>
           </form>
         </div>

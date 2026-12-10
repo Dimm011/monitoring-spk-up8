@@ -2469,7 +2469,6 @@ function SpkModal({ item, onClose, onSave }) {
       { key: 'mulai', label: 'Tanggal Mulai' },
       { key: 'berakhir', label: 'Tanggal Berakhir' },
       { key: 'keterangan', label: 'Keterangan' },
-      { key: 'catatan', label: 'Catatan Tambahan' },
     ];
 
     const missingFields = requiredFields.filter((field) => {
@@ -2480,7 +2479,6 @@ function SpkModal({ item, onClose, onSave }) {
       return !value || String(value).trim() === '';
     });
 
-    if (!form.id && !pdfFile) { missingFields.push({ key: 'pdfFile', label: 'Upload Soft File SPK (PDF)' }); }
 
     if (missingFields.length > 0) {
       const daftarKosong = missingFields.map((f) => f.label).join(', ');
@@ -2614,7 +2612,7 @@ function SpkModal({ item, onClose, onSave }) {
             <input type="date" value={form.berakhir} onChange={(e) => setForm({ ...form, berakhir: e.target.value })} />
           </label>
           <label className="form-field full">
-            <span>Upload Soft File SPK (PDF) <span style={{ color: '#dc2626' }}>*</span></span>
+            <span>Upload Soft File SPK (PDF)</span>
             <input type="file" accept=".pdf,application/pdf" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />
           </label>
           <label className="form-field">
@@ -2622,7 +2620,7 @@ function SpkModal({ item, onClose, onSave }) {
             <input value={form.keterangan} onChange={(e) => setForm({ ...form, keterangan: e.target.value })} />
           </label>
           <label className="form-field">
-            <span>Catatan Tambahan <span style={{ color: '#dc2626' }}>*</span></span>
+            <span>Catatan Tambahan</span>
             <input value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} />
           </label>
           <div className="form-field full" style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
